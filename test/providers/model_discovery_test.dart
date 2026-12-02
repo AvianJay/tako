@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tako/core/providers/chat_completions/chat_completions_adapter.dart';
 import 'package:tako/core/providers/messages/messages_adapter.dart';
 import 'package:tako/core/providers/providers.dart';
 import 'package:tako/core/providers/responses/responses_adapter.dart';
@@ -75,6 +76,74 @@ void main() {
         ModelInfo(id: 'gpt-6.1-sol'),
       ]);
       expect(fixed.forModel('gpt-6.1-sol').apiType, ApiType.messages);
+    },
+  );
+
+  test(
+    'provider output metadata wins over names and survives sparse refresh/offline',
+    () {
+      const id = 'tenant/Arbitrary-ID:free';
+      final discovered = mergeDiscoveredModels(proxy(), [
+        ModelInfo(
+          id: id,
+          modalities: ModelModalities.fromModelList({
+            'architecture': {
+              'output_modalities': ['image'],
+              'input_modalities': ['image', 'text'],
+            },
+          }),
+        ),
+        ModelInfo(
+          id: 'gpt-image-test',
+          modalities: ModelModalities.fromModelList({
+            'output_modalities': ['text'],
+            'input_modalities': ['image', 'text'],
+          }),
+        ),
+        const ModelInfo(id: 'vendor/imagen-9-quality'),
+      ]);
+      final saved = mergeDiscoveredModels(
+        ProviderConfig.fromJson(discovered.toJson()),
+        const [ModelInfo(id: id), ModelInfo(id: 'gpt-image-test')],
+      );
+      final image = saved.forModel(id);
+      expect(image.apiType, ApiType.chatCompletions);
+      expect(image.capabilities.imagesOnly, isTrue);
+      expect(image.maxReferenceImages, 1);
+      final body = (ProviderAdapter.create(image) as ChatCompletionsAdapter)
+          .buildBody(const ChatRequest(systemPrompt: '', messages: []));
+      expect(body['model'], id);
+      expect(body['modalities'], ['image']);
+      expect(saved.forModel('gpt-image-test').generatesImages, isFalse);
+      expect(saved.forModel('gpt-image-test').capabilities.vision, isTrue);
+      expect(saved.forModel('vendor/imagen-9-quality').generatesImages, isTrue);
+      final fixed = saved.copyWith(autoRouteModels: false).forModel(id);
+      expect(fixed.apiType, ApiType.messages);
+      expect(fixed.generatesImages, isFalse);
+      expect(fixed.capabilities.imagesOnly, isFalse);
+    },
+  );
+
+  test(
+    'existing automatic profiles upgrade; manual opt-out and budgets survive',
+    () {
+      final saved = proxy().copyWith(
+        models: const [
+          ModelProfile(
+            id: 'gpt-image-3',
+            autoDetect: true,
+            label: 'Custom label',
+            maxOutputTokens: 3210,
+          ),
+          ModelProfile(id: 'gpt-image-4'),
+        ],
+      );
+      final result = mergeDiscoveredModels(saved, const []);
+      expect(result.forModel('gpt-image-3').generatesImages, isTrue);
+      expect(result.forModel('gpt-image-3').maxOutputTokens, 3210);
+      expect(result.forModel('gpt-image-3').modelDisplayName, 'Custom label');
+      expect(result.forModel('gpt-image-4').generatesImages, isFalse);
+      expect(mergeDiscoveredModels(result, const []).toJson(), result.toJson());
     },
   );
 

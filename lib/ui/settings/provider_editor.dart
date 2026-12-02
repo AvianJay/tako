@@ -62,6 +62,19 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
   int _editingModel = 0;
   bool _autoDetect = true;
   bool _loadingModel = false;
+  final _listedModalities = <String, ModelModalities>{};
+  ModelModalities _modalitiesFor(String id) {
+    final saved =
+        _models
+            .where((p) => p.id == id.trim())
+            .firstOrNull
+            ?.capabilities
+            .modalities ??
+        const ModelModalities();
+    return saved.updatedBy(
+      _listedModalities[id.trim()] ?? const ModelModalities(),
+    );
+  }
 
   @override
   void initState() {
@@ -111,29 +124,33 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
 
   bool get _onDevice => _type == ApiType.onDevice;
   ApiType get _effectiveApi => _autoRouteModels && !_onDevice
-      ? _modelApiOverride ?? modelApiType(_model.text, fallback: _type)
+      ? _modelApiOverride ??
+            modelApiType(
+              _model.text,
+              fallback: _type,
+              imageMode: _autoDetect
+                  ? _spec(_model.text)?.imageGeneration
+                  : _imageGeneration,
+            )
       : _type;
 
   bool get _imagesOnly =>
       _imageGeneration == ImageGenerationMode.imagesApi ||
-      _imageGeneration == ImageGenerationMode.onDevice;
+      _imageGeneration == ImageGenerationMode.onDevice ||
+      _imageGeneration == ImageGenerationMode.chatOutput &&
+          _modalitiesFor(_model.text).textOutput == false;
 
   /// On-device image generation belongs to a system model; it is detected,
   /// never chosen.
-  bool _supportsImageMode(ImageGenerationMode mode) => switch (mode) {
-    ImageGenerationMode.none => true,
-    ImageGenerationMode.imagesApi =>
-      _effectiveApi == ApiType.chatCompletions ||
-          _effectiveApi == ApiType.responses,
-    ImageGenerationMode.chatOutput => _effectiveApi == ApiType.chatCompletions,
-    ImageGenerationMode.responsesTool => _effectiveApi == ApiType.responses,
-    ImageGenerationMode.onDevice => _onDevice,
-  };
+  bool _supportsImageMode(ImageGenerationMode mode) =>
+      mode.supportsApi(_effectiveApi);
 
   /// Specs of a model: for on-device models, read from the GGUF file or
   /// reported by the system.
   ModelSpec? _spec(String id) {
-    if (!_onDevice) return ModelCatalog.detect(id);
+    if (!_onDevice) {
+      return ModelCatalog.detect(id, modalities: _modalitiesFor(id));
+    }
     final model = ref
         .read(appControllerProvider)
         .services
@@ -153,6 +170,18 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
       imageReferenceInput: profile.capabilities.imageReferenceInput,
       maxReferenceImages: profile.capabilities.maxReferenceImages,
     );
+  }
+
+  void _syncImageMode() {
+    final spec = _autoDetect ? _spec(_model.text) : null;
+    final mode = spec?.imageGeneration ?? _imageGeneration;
+    _imageGeneration = _supportsImageMode(mode)
+        ? mode
+        : ImageGenerationMode.none;
+    _imageReferenceInput =
+        _imageGeneration != ImageGenerationMode.none &&
+        (spec?.imageReferenceInput ?? _imageReferenceInput);
+    if (spec != null) _maxReferenceImages = spec.maxReferenceImages;
   }
 
   void _detectModel() {
@@ -185,6 +214,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
         : null,
     apiType: _modelApiOverride,
     capabilities: ProviderCapabilities(
+      modalities: _modalitiesFor(_model.text),
       tools: _tools,
       vision: _vision,
       reasoning: _canReason,
@@ -235,6 +265,8 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
     _loadingModel = true;
     final model = _models[index];
     _editingModel = index;
+    _autoDetect = model.autoDetect;
+    _imageGeneration = model.capabilities.imageGeneration;
     _modelApiOverride = model.apiType;
     _model.text = model.id;
     _context.text = '${model.capabilities.contextWindow ?? 32768}';
@@ -245,9 +277,9 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
     _tools = model.capabilities.tools;
     _vision = model.capabilities.vision;
     _canReason = model.capabilities.reasoning;
-    _imageGeneration = _supportsImageMode(model.capabilities.imageGeneration)
-        ? model.capabilities.imageGeneration
-        : ImageGenerationMode.none;
+    if (!_supportsImageMode(_imageGeneration)) {
+      _imageGeneration = ImageGenerationMode.none;
+    }
     _imageReferenceInput = model.capabilities.imageReferenceInput;
     _maxReferenceImages = model.capabilities.maxReferenceImages?.clamp(
       1,
@@ -256,7 +288,6 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
     _builtInSearch = model.capabilities.builtInWebSearch;
     _allowCustomSearchEndpoint = model.capabilities.allowCustomSearchEndpoint;
     _searchProbeResult = null;
-    _autoDetect = model.autoDetect;
     _loadingModel = false;
   }
 
@@ -312,17 +343,14 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
 
   ModelProfile _profileForApi(ModelProfile model) {
     final api = _autoRouteModels && !_onDevice
-        ? model.apiType ?? modelApiType(model.id, fallback: _type)
+        ? model.apiType ??
+              modelApiType(
+                model.id,
+                fallback: _type,
+                imageMode: model.capabilities.imageGeneration,
+              )
         : _type;
-    final compatible = switch (model.capabilities.imageGeneration) {
-      ImageGenerationMode.none => true,
-      ImageGenerationMode.imagesApi =>
-        api == ApiType.responses || api == ApiType.chatCompletions,
-      ImageGenerationMode.chatOutput => api == ApiType.chatCompletions,
-      ImageGenerationMode.responsesTool => api == ApiType.responses,
-      ImageGenerationMode.onDevice => api == ApiType.onDevice,
-    };
-    if (compatible) return model;
+    if (model.capabilities.imageGeneration.supportsApi(api)) return model;
     return ModelProfile(
       id: model.id,
       label: model.label,
@@ -352,6 +380,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
     extraHeadersRef: widget.provider?.extraHeadersRef,
     isLocal: _local,
     capabilities: ProviderCapabilities(
+      modalities: _modalitiesFor(_model.text),
       tools: _tools,
       vision: _vision,
       reasoning: _canReason,
@@ -508,8 +537,20 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
               _models[_editingModel] = _currentProfile();
             }
             _models.removeWhere((model) => model.id.isEmpty);
+            _listedModalities.addEntries(
+              models.map((m) => MapEntry(m.id, m.modalities)),
+            );
             for (final id in selected) {
-              if (_models.any((model) => model.id == id)) continue;
+              final index = _models.indexWhere((model) => model.id == id);
+              if (index >= 0) {
+                if (!_onDevice) {
+                  _models[index] = refreshDetectedProfile(
+                    _models[index],
+                    _listedModalities[id],
+                  );
+                }
+                continue;
+              }
               final spec = _spec(id);
               _models.add(
                 ModelProfile(
@@ -726,10 +767,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
                       : (value) => setState(() {
                           _type = value!;
                           _searchProbeResult = null;
-                          if (!_supportsImageMode(_imageGeneration)) {
-                            _imageGeneration = ImageGenerationMode.none;
-                            _imageReferenceInput = false;
-                          }
+                          _syncImageMode();
                           if (_onDevice) {
                             _builtInSearch = false;
                             _allowCustomSearchEndpoint = false;
@@ -770,6 +808,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
                                 .where((a) => a.name == v)
                                 .firstOrNull;
                             _searchProbeResult = null;
+                            _syncImageMode();
                           }),
                   ),
                   const SizedBox(height: 16),
@@ -817,6 +856,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
                         : (v) => setState(() {
                             _autoRouteModels = v;
                             _searchProbeResult = null;
+                            _syncImageMode();
                           }),
                   ),
                   field(
@@ -1159,7 +1199,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
                             }),
                           ),
                     ],
-                    onChanged: _working || _type == ApiType.messages
+                    onChanged: _working || _effectiveApi == ApiType.messages
                         ? null
                         : (value) => setState(() {
                             _imageGeneration = value!;
@@ -1168,7 +1208,7 @@ class _ProviderEditorState extends ConsumerState<ProviderEditor> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    _type == ApiType.messages
+                    _effectiveApi == ApiType.messages
                         ? l.imageGenerationProtocolHelp
                         : l.imageGenerationHelp,
                     style: Theme.of(context).textTheme.bodySmall,

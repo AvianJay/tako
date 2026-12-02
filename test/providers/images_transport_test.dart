@@ -84,6 +84,41 @@ ChatRequest _references(int count) {
 
 void main() {
   test(
+    'OpenRouter dedicated images send ordered references on generations',
+    () async {
+      final provider = _config().copyWith(
+        baseUrl: 'https://openrouter.ai/api/v1',
+        model: 'openai/gpt-image-2.6-sunburst',
+        capabilities: _config().capabilities.copyWith(maxReferenceImages: 2),
+      );
+      final client = _Client((req) async {
+        expect(req.url.path, '/api/v1/images/generations');
+        final body =
+            jsonDecode((req as http.Request).body) as Map<String, Object?>;
+        expect(body['model'], provider.model);
+        expect(body.containsKey('images'), isFalse);
+        expect(
+          body['input_references'],
+          List.filled(2, {
+            'type': 'image_url',
+            'image_url': {'url': 'data:image/png;base64,$_png'},
+          }),
+        );
+        return _json({
+          'data': [
+            {'b64_json': _png},
+          ],
+        });
+      });
+      final events = await ImagesAdapter(
+        provider,
+        clientFactory: () => client,
+      ).send(_references(2), cancel: CancelToken()).toList();
+      expect(events.whereType<GeneratedImage>(), hasLength(1));
+    },
+  );
+
+  test(
     'factory routes image profile to authenticated JSON generation endpoint',
     () async {
       final client = _Client((request) async {

@@ -17,6 +17,7 @@ extension ImageReferenceSupport on ProviderConfig {
     if (capabilities.imageGeneration == ImageGenerationMode.onDevice) return 1;
     final limit =
         capabilities.maxReferenceImages ??
+        capabilities.modalities.referenceLimit ??
         ModelCatalog.detect(model)?.maxReferenceImages ??
         1;
     final transportLimit =

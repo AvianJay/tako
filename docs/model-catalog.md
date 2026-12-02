@@ -1,9 +1,40 @@
 # Model detection sources
 
-Checked 2026-10-13. The catalog recognizes explicit publisher IDs, vendor-prefixed
-IDs, dated snapshots, and standard OpenRouter routing suffixes. Unknown family
-members keep manual settings. Detection does not guarantee account access or
-that a gateway implements every native model feature.
+The configured model ID is the chat's identity, including any gateway prefix or
+alias. Display labels and the model chosen by `generate_image` do not change
+it. An alias does not reveal which upstream weights the gateway served.
+
+## How image models are detected
+
+- Manual profiles win. Automatic profiles first use the provider's reported
+  input/output modalities. Image **input** alone means vision, not generation.
+  Explicit text-only output overrides a suggestive name. Missing metadata is
+  not a negative: cached evidence survives a sparse refresh or offline startup.
+- On OpenRouter, merge the [chat catalog](https://openrouter.ai/api/v1/models)
+  with the [dedicated image catalog](https://openrouter.ai/api/v1/images/models).
+  Prefer the chat surface for models already advertising chat image output;
+  dedicated listings use `/images/generations`, including `input_references`
+  for edits. `openrouter/auto` is a router, not itself an image generator.
+  This follows the distinction in [Hermes Agent's OpenRouter provider](https://github.com/NousResearch/hermes-agent/blob/90f5ed2c426c6eb41f8975d243e4f697033ee760/plugins/image_gen/openrouter/__init__.py).
+- Offline, use exact presets first, then generator families: GPT Image, Gemini
+  Image / Nano Banana, Grok Image, DALL-E, Imagen, FLUX, Seedream, Qwen Image,
+  Stable Diffusion and others. Namespaces, snapshot dates and known routing
+  suffixes are stripped **only for lookup**. Family recognition does not
+  invent a new model's token or multi-reference limits, add a provider, or
+  implement its native protocol. A compatible API/gateway is still required.
+
+## Automatic selection
+
+`generate_image` filters configured models by the requested provider, model ID,
+protocol and full reference count **before** ranking. It prefers quality tiers
+(e.g. Sunburst over Flare, Pro over Flash, full over Mini) and compares numeric
+generations within a family/tier, preferring stable to preview when tied.
+Otherwise the configured order breaks ties. This is a local heuristic, not a
+quality benchmark or a price guarantee. Explicit selections are never replaced
+with a different provider/model on error. No paid probes or extra generation
+requests are needed.
+
+## Documented offline presets (checked 2026-10-13)
 
 | Publisher | Added presets | Official source |
 | --- | --- | --- |

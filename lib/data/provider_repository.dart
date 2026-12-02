@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/providers/model_discovery.dart';
 import '../core/providers/provider_config.dart';
 import '../core/util/json.dart';
 import 'database.dart';
@@ -13,7 +14,12 @@ final class ProviderRepository {
   Future<List<ProviderConfig>> list() async {
     final rows = await database.select(database.providerRecords).get();
     return rows
-        .map((r) => ProviderConfig.fromJson(tryDecodeObject(r.data)!))
+        .map(
+          (r) => mergeDiscoveredModels(
+            ProviderConfig.fromJson(tryDecodeObject(r.data)!),
+            const [],
+          ),
+        )
         .toList();
   }
 

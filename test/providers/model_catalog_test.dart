@@ -70,8 +70,54 @@ void main() {
       expect(spec.capabilities.imageReferenceInput, isTrue);
       expect(spec.tools, isFalse);
     }
-    expect(ModelCatalog.detect('gpt-image-99'), isNull);
+    expect(ModelCatalog.detect('gpt-image-99')!.maxReferenceImages, isNull);
   });
+
+  test(
+    'recognizes new generator family members without promoting vision or video',
+    () {
+      for (final id in [
+        'acme/GPT-IMAGE-99-Tiny-2026-11-21:free',
+        'dall-e-3',
+        'x-ai/grok-imagine-image-quality',
+        'grok-2-image-1212',
+        'google/imagen-4.0-generate-001',
+        'black-forest-labs/FLUX.1-schnell',
+        'doubao-seedream-4-5',
+        'Qwen/Qwen-Image',
+        'stabilityai/stable-diffusion-3.5-large',
+        'ideogram-v3',
+      ]) {
+        final spec = ModelCatalog.detect(id)!;
+        expect(spec.imageGeneration, ImageGenerationMode.imagesApi, reason: id);
+        expect(spec.tools, isFalse);
+      }
+      for (final id in [
+        'google/gemini-4-pro-image-preview:nitro',
+        'nano-banana-pro',
+      ]) {
+        expect(
+          ModelCatalog.detect(id)!.imageGeneration,
+          ImageGenerationMode.chatOutput,
+        );
+      }
+      for (final id in [
+        'custom-image-model',
+        'gemini-image-embedding-001',
+        'gemini-vision',
+        'qwen-image-to-video',
+        'grok-imagine-video',
+        'CLIP-image-encoder',
+        'image-captioner',
+      ]) {
+        expect(
+          ModelCatalog.detect(id)?.imageGeneration ?? ImageGenerationMode.none,
+          ImageGenerationMode.none,
+          reason: id,
+        );
+      }
+    },
+  );
 
   test('Gemini text and image models use their separate documented limits', () {
     for (final id in [
@@ -145,7 +191,10 @@ void main() {
       expect(ModelCatalog.detect('command-a-vision-07-2025')!.tools, isFalse);
       expect(ModelCatalog.detect('mistral-large-custom'), isNull);
       expect(ModelCatalog.detect('qwen3.99-max'), isNull);
-      expect(ModelCatalog.detect('gpt-image-2.5-unknown'), isNull);
+      expect(
+        ModelCatalog.detect('gpt-image-2.5-unknown')!.imageGeneration,
+        ImageGenerationMode.imagesApi,
+      );
     },
   );
 

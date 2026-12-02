@@ -87,6 +87,69 @@ void main() {
   tearDown(() async => root.delete(recursive: true));
 
   test(
+    'auto prefers quality then numeric generation, but never replaces an explicit choice',
+    () async {
+      models = [
+        _model('gpt-image-1-mini'),
+        _model('gpt-image-2.9'),
+        _model('openai/gpt-image-2.10:free'),
+      ];
+      for (final order in [models, models.reversed.toList()]) {
+        models = order;
+        final result = await tool.run({'prompt': 'a crane'}, context);
+        expect(_receipt(result)['model'], 'openai/gpt-image-2.10:free');
+      }
+      await tool.run({
+        'prompt': 'a crane',
+        'model': 'gpt-image-1-mini',
+      }, context);
+      expect(selected.last, 'gpt-image-1-mini');
+      final missing = await tool.run({
+        'prompt': 'a crane',
+        'model': 'unavailable',
+      }, context);
+      expect(_receipt(missing)['error'], 'image_model_unavailable');
+      expect(selected, hasLength(3));
+    },
+  );
+
+  test('detail-oriented Sunburst wins over speed-oriented Flare', () async {
+    models = [
+      _model('openai/gpt-image-2.6-flare'),
+      _model('openai/gpt-image-2.6-sunburst'),
+    ];
+    final result = await tool.run({'prompt': 'ink drawing'}, context);
+    expect(_receipt(result)['model'], 'openai/gpt-image-2.6-sunburst');
+  });
+
+  test(
+    'auto ranks within the requested provider after reference filtering',
+    () async {
+      models = [
+        _model('gemini-2.5-flash-image', limit: 3),
+        _model('gemini-3-pro-image', limit: 1),
+        _model('other', limit: 16),
+      ];
+      models = [
+        for (final p in models)
+          p.copyWith(id: p.model == 'other' ? 'other' : 'chosen'),
+      ];
+      final one = await tool.run({
+        'prompt': 'paint',
+        'provider_id': 'chosen',
+      }, context);
+      expect(_receipt(one)['model'], 'gemini-3-pro-image');
+      final two = await tool.run({
+        'prompt': 'paint',
+        'provider_id': 'chosen',
+        'reference_images': [referencePath, referencePath],
+      }, context);
+      expect(_receipt(two)['model'], 'gemini-2.5-flash-image');
+      expect(selected, ['chosen', 'chosen']);
+    },
+  );
+
+  test(
     'combines attached and workspace references and selects a fitting model',
     () async {
       attached = [

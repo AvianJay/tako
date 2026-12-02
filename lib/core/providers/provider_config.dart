@@ -1,4 +1,6 @@
 import '../util/json.dart';
+import 'model_identity.dart';
+import 'model_modalities.dart';
 import 'model_names.dart' as names;
 
 /// [onDevice] runs a local model through llama.cpp, AICore or Apple
@@ -6,8 +8,20 @@ import 'model_names.dart' as names;
 enum ApiType { chatCompletions, responses, messages, onDevice }
 
 /// Conventional routes for a multi-API proxy. Fixed connections keep their API.
-ApiType modelApiType(String id, {required ApiType fallback}) {
-  final model = id.trim().toLowerCase().split('/').last;
+ApiType modelApiType(
+  String id, {
+  required ApiType fallback,
+  ImageGenerationMode? imageMode,
+}) {
+  final model = catalogModelId(id);
+  if (imageMode == ImageGenerationMode.chatOutput) {
+    return ApiType.chatCompletions;
+  }
+  if (imageMode == ImageGenerationMode.responsesTool) return ApiType.responses;
+  if (imageMode == ImageGenerationMode.imagesApi ||
+      imageMode == null && imageFamily(model) != null) {
+    return ApiType.chatCompletions; // ImagesAdapter selects /images/* itself.
+  }
   if (model.startsWith('claude-')) return ApiType.messages;
   if (model.startsWith('gpt-') || RegExp(r'^o[134](?:-|$)').hasMatch(model)) {
     return ApiType.responses;
@@ -27,7 +41,16 @@ enum ImageGenerationMode {
   imagesApi,
   chatOutput,
   responsesTool,
-  onDevice,
+  onDevice;
+
+  bool supportsApi(ApiType api) => switch (this) {
+    ImageGenerationMode.none => true,
+    ImageGenerationMode.imagesApi =>
+      api == ApiType.chatCompletions || api == ApiType.responses,
+    ImageGenerationMode.chatOutput => api == ApiType.chatCompletions,
+    ImageGenerationMode.responsesTool => api == ApiType.responses,
+    ImageGenerationMode.onDevice => api == ApiType.onDevice,
+  };
 }
 
 class ProviderCapabilities {
@@ -41,6 +64,7 @@ class ProviderCapabilities {
     this.imageGeneration = ImageGenerationMode.none,
     this.imageReferenceInput = false,
     this.maxReferenceImages,
+    this.modalities = const ModelModalities(),
   });
 
   factory ProviderCapabilities.fromJson(JsonMap json) => ProviderCapabilities(
@@ -56,6 +80,7 @@ class ProviderCapabilities {
       orElse: () => ImageGenerationMode.none,
     ),
     imageReferenceInput: asBool(json['imageReferenceInput']) ?? false,
+    modalities: ModelModalities.fromJson(asMap(json['modalities']) ?? {}),
     maxReferenceImages: asInt(json['maxReferenceImages']),
   );
 
@@ -71,6 +96,7 @@ class ProviderCapabilities {
 
   final ImageGenerationMode imageGeneration;
   final bool imageReferenceInput;
+  final ModelModalities modalities;
 
   /// Null uses the model preset, or one image for an unknown model.
   final int? maxReferenceImages;
@@ -83,7 +109,9 @@ class ProviderCapabilities {
   /// tools or the rest of the conversation.
   bool get imagesOnly =>
       imageGeneration == ImageGenerationMode.imagesApi ||
-      imageGeneration == ImageGenerationMode.onDevice;
+      imageGeneration == ImageGenerationMode.onDevice ||
+      imageGeneration == ImageGenerationMode.chatOutput &&
+          modalities.textOutput == false;
 
   ProviderCapabilities copyWith({
     bool? tools,
@@ -95,6 +123,7 @@ class ProviderCapabilities {
     ImageGenerationMode? imageGeneration,
     bool? imageReferenceInput,
     int? maxReferenceImages,
+    ModelModalities? modalities,
   }) => ProviderCapabilities(
     tools: tools ?? this.tools,
     vision: vision ?? this.vision,
@@ -106,9 +135,11 @@ class ProviderCapabilities {
     imageGeneration: imageGeneration ?? this.imageGeneration,
     imageReferenceInput: imageReferenceInput ?? this.imageReferenceInput,
     maxReferenceImages: maxReferenceImages ?? this.maxReferenceImages,
+    modalities: modalities ?? this.modalities,
   );
 
   JsonMap toJson() => {
+    if (!modalities.isEmpty) 'modalities': modalities.toJson(),
     'tools': tools,
     'vision': vision,
     'reasoning': reasoning,
@@ -241,22 +272,26 @@ class ProviderConfig {
 
   /// Runtime override used by a worker's explicit Off choice.
   final bool disableReasoning;
-  ApiType get requestApiType => !autoRouteModels || apiType == ApiType.onDevice
+  ApiType _apiFor(String id, ModelProfile? profile) =>
+      !autoRouteModels || apiType == ApiType.onDevice
       ? apiType
-      : models.where((m) => m.id == model).firstOrNull?.apiType ??
-            modelApiType(model, fallback: apiType);
+      : profile?.apiType ??
+            modelApiType(
+              id,
+              fallback: apiType,
+              imageMode:
+                  profile?.capabilities.imageGeneration ??
+                  capabilities.imageGeneration,
+            );
+  ApiType get requestApiType =>
+      _apiFor(model, models.where((m) => m.id == model).firstOrNull);
   String get modelDisplayName =>
       models.where((m) => m.id == model).firstOrNull?.displayName ??
       names.modelDisplayName(model);
   final List<ModelProfile>? _models;
-  bool get generatesImages => switch (capabilities.imageGeneration) {
-    ImageGenerationMode.none => false,
-    ImageGenerationMode.imagesApi =>
-      apiType == ApiType.chatCompletions || apiType == ApiType.responses,
-    ImageGenerationMode.chatOutput => apiType == ApiType.chatCompletions,
-    ImageGenerationMode.responsesTool => apiType == ApiType.responses,
-    ImageGenerationMode.onDevice => apiType == ApiType.onDevice,
-  };
+  bool get generatesImages =>
+      capabilities.imageGeneration != ImageGenerationMode.none &&
+      capabilities.imageGeneration.supportsApi(requestApiType);
 
   List<ModelProfile> get models =>
       _models ??
@@ -274,12 +309,17 @@ class ProviderConfig {
   ProviderConfig forModel(String? modelId) {
     final profile =
         models.where((m) => m.id == modelId).firstOrNull ?? models.first;
+    final api = _apiFor(profile.id, profile);
+    final caps = profile.capabilities;
     return copyWith(
       model: profile.id,
-      apiType: autoRouteModels && apiType != ApiType.onDevice
-          ? profile.apiType ?? modelApiType(profile.id, fallback: apiType)
-          : apiType,
-      capabilities: profile.capabilities,
+      apiType: api,
+      capabilities: caps.imageGeneration.supportsApi(api)
+          ? caps
+          : caps.copyWith(
+              imageGeneration: ImageGenerationMode.none,
+              imageReferenceInput: false,
+            ),
       maxOutputTokens: profile.maxOutputTokens,
       reasoningMode: profile.reasoningMode,
       thinkingBudgetTokens: profile.thinkingBudgetTokens,

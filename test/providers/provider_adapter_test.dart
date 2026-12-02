@@ -66,6 +66,91 @@ class FakeClient extends http.BaseClient {
 
 void main() {
   test(
+    'OpenRouter merges chat and dedicated image catalogs without duplicates',
+    () async {
+      final paths = <String>[];
+      const image = 'openai/gpt-image-2.6-sunburst';
+      final client = FakeClient((req) async {
+        paths.add(req.url.path);
+        final dedicated = req.url.path == '/api/v1/images/models';
+        final rows = dedicated
+            ? [
+                {
+                  'id': image,
+                  'architecture': {
+                    'input_modalities': ['text', 'image'],
+                    'output_modalities': ['image'],
+                  },
+                  'supported_parameters': {
+                    'input_references': {'min': 0, 'max': 9},
+                  },
+                },
+                {'id': 'shared'},
+              ]
+            : [
+                {
+                  'id': 'shared',
+                  'architecture': {
+                    'output_modalities': ['image', 'text'],
+                  },
+                },
+                {
+                  'id': 'openrouter/auto',
+                  'architecture': {
+                    'output_modalities': ['image', 'text'],
+                  },
+                },
+              ];
+        return http.StreamedResponse(
+          fragmented(jsonEncode({'data': rows})),
+          200,
+        );
+      });
+      final provider = config(
+        ApiType.chatCompletions,
+      ).copyWith(baseUrl: 'https://openrouter.ai/api/v1');
+      final models = await ProviderAdapter.create(
+        provider,
+        clientFactory: () => client,
+      ).listModels();
+      expect(paths, ['/api/v1/models', '/api/v1/images/models']);
+      expect(models, hasLength(3));
+      final saved = mergeDiscoveredModels(provider, models);
+      expect(
+        saved.forModel(image).capabilities.imageGeneration,
+        ImageGenerationMode.imagesApi,
+      );
+      expect(saved.forModel(image).maxReferenceImages, 9);
+      expect(
+        saved.forModel('shared').capabilities.imageGeneration,
+        ImageGenerationMode.chatOutput,
+      );
+      expect(saved.forModel('openrouter/auto').generatesImages, isFalse);
+    },
+  );
+
+  test(
+    'unavailable optional OpenRouter image catalog does not hide chat models',
+    () async {
+      final client = FakeClient(
+        (req) async => req.url.path.endsWith('/images/models')
+            ? http.StreamedResponse(fragmented('{}'), 404)
+            : http.StreamedResponse(
+                fragmented('{"data":[{"id":"chat"}]}'),
+                200,
+              ),
+      );
+      final models = await ProviderAdapter.create(
+        config(
+          ApiType.chatCompletions,
+        ).copyWith(baseUrl: 'https://openrouter.ai/api/v1'),
+        clientFactory: () => client,
+      ).listModels();
+      expect(models.single.id, 'chat');
+    },
+  );
+
+  test(
     'worker cache breakpoints keep tools and system stable without changing normal requests',
     () {
       final adapter = MessagesAdapter(config(ApiType.messages));
@@ -295,7 +380,7 @@ void main() {
         final client = FakeClient(
           (_) async => http.StreamedResponse(
             fragmented(
-              '{"data":[{"id":"z"},{"id":"a","display_name":"Model A"}]}',
+              '{"data":[{"id":"z","name":"Model Z","architecture":{"input_modalities":["text"],"output_modalities":["image"]}},{"id":"a","display_name":"Model A"}]}',
             ),
             200,
           ),
@@ -308,6 +393,10 @@ void main() {
         final models = await adapter.listModels(cancel: CancelToken());
         expect(models.map((m) => m.id), ['a', 'z']);
         expect(models.first.displayName, 'Model A');
+        expect(models.last.displayName, 'Model Z');
+        expect(models.last.modalities.imageOutput, isTrue);
+        expect(models.last.modalities.imageInput, isFalse);
+        expect(models.first.modalities.imageOutput, isNull);
         expect(client.lastRequest!.url.path, '/v1/models');
         expect(client.lastRequest!.method, 'GET');
         expect(client.closed, isTrue);

@@ -18,6 +18,7 @@ final class PromptBuilder {
       'app_name': kAppName,
       'device_kind': 'phone',
       'provider_name': '',
+      'model_id': '',
       'platform': '',
       'os_version': '',
       'device_model': '',

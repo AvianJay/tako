@@ -5,6 +5,7 @@ import '../chat/content_block.dart';
 import '../chat/generated_image_store.dart';
 import '../chat/message.dart';
 import '../files/workspace.dart';
+import '../providers/image_model_selection.dart';
 import '../providers/providers.dart';
 import '../util/ids.dart';
 import 'tool.dart';
@@ -35,8 +36,9 @@ class ImageGenerationTool implements Tool, Capability {
       'reference_images for workspace paths (including earlier generated images). '
       'Both sources can be combined, in attachment-then-path order. '
       'Each model has a max_reference_images limit; do not omit references to '
-      'fit a smaller limit. Omit provider_id/model to select the first model '
-      'that accepts the full reference count. '
+      'fit a smaller limit. Unless the user specifies a provider or model, omit '
+      'provider_id and model: the app prefers higher-quality compatible image '
+      'models that accept the full reference count. '
       'Available models: ${models().map((p) => jsonEncode(_modelInfo(p))).join(', ')}';
 
   Map<String, Object?> _modelInfo(ProviderConfig provider) => {
@@ -109,9 +111,9 @@ class ImageGenerationTool implements Tool, Capability {
           (args['provider_id'] == null || p.id == args['provider_id']) &&
           (args['model'] == null || p.model == args['model']),
     );
-    final provider = candidates
-        .where((p) => referenceCount <= p.maxReferenceImages)
-        .firstOrNull;
+    final provider = preferredImageModel(
+      candidates.where((p) => referenceCount <= p.maxReferenceImages),
+    );
     if (provider == null) {
       if (wantsReferences && candidates.any((p) => p.maxReferenceImages > 0)) {
         return ToolResult(

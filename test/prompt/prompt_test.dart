@@ -121,6 +121,26 @@ void main() {
     },
   );
 
+  test(
+    'reports the configured model ID on both hosted and on-device chats',
+    () async {
+      final builder = PromptBuilder(
+        await rootBundle.loadString('assets/prompts/system_prompt.md'),
+      );
+      for (final local in [true, false]) {
+        expect(
+          builder.render({
+            'on_device': local,
+            'model_id': 'gateway/My-Alias:free',
+          }),
+          contains(
+            'configured model ID for this chat is gateway/My-Alias:free',
+          ),
+        );
+      }
+    },
+  );
+
   test('visual formats are explained unless the engine is built in', () async {
     final template = await rootBundle.loadString(
       'assets/prompts/system_prompt.md',

@@ -12,6 +12,7 @@ import 'chat_completions/chat_completions_adapter.dart';
 import 'image_reference_support.dart';
 import 'images/images_adapter.dart';
 import 'messages/messages_adapter.dart';
+import 'model_modalities.dart';
 import 'model_names.dart' as names;
 import 'on_device/on_device_adapter.dart';
 import 'provider_config.dart';
@@ -121,10 +122,14 @@ class ToolDefinition {
 }
 
 class ModelInfo {
-  const ModelInfo({required this.id, String? displayName})
-    : _displayName = displayName;
+  const ModelInfo({
+    required this.id,
+    String? displayName,
+    this.modalities = const ModelModalities(),
+  }) : _displayName = displayName;
   final String id;
   final String? _displayName;
+  final ModelModalities modalities;
   String get displayName =>
       names.modelDisplayName(id, suppliedName: _displayName);
 }
@@ -404,8 +409,9 @@ abstract class HttpProviderAdapter implements ProviderAdapter {
     token.throwIfCancelled();
     final client = _clientFactory();
     token.addListener(client.close);
-    try {
-      final request = _request('GET', 'models', token);
+    final models = <String, ModelInfo>{};
+    Future<void> fetch(String endpoint, {bool images = false}) async {
+      final request = _request('GET', endpoint, token);
       request.headers
         ..clear()
         ..addAll(
@@ -418,7 +424,10 @@ abstract class HttpProviderAdapter implements ProviderAdapter {
         client.send(request).timeout(const Duration(seconds: 30)),
       );
       final body = await token.bind(
-        _readLimited(_cancelable(response.stream, token)),
+        _readLimited(
+          _cancelable(response.stream, token),
+          maxBytes: response.statusCode == 200 ? 4 * 1024 * 1024 : 1024 * 1024,
+        ),
       );
       final payload = tryDecodeObject(body);
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -432,15 +441,33 @@ abstract class HttpProviderAdapter implements ProviderAdapter {
           code: 'invalid_data',
         );
       }
-      final models = <String, ModelInfo>{};
       for (final item in asList(payload['data'])!) {
         final data = asMap(item);
         final id = asString(data?['id']);
         if (id != null && id.isNotEmpty) {
+          if (images && models[id]?.modalities.imageOutput == true) continue;
           models[id] = ModelInfo(
             id: id,
-            displayName: asString(data?['display_name']),
+            displayName:
+                asString(data?['display_name']) ?? asString(data?['name']),
+            modalities: ModelModalities.fromModelList(
+              data!,
+              imageCatalog: images,
+            ),
           );
+        }
+      }
+    }
+
+    try {
+      await fetch('models');
+      if (Uri.parse(config.baseUrl).host == 'openrouter.ai') {
+        // This catalog is independent of /models. If it is unavailable, keep
+        // the chat catalog; do not probe undocumented endpoints on other hosts.
+        try {
+          await fetch('images/models', images: true);
+        } catch (_) {
+          token.throwIfCancelled();
         }
       }
       return models.values.toList()..sort((a, b) => a.id.compareTo(b.id));
@@ -473,10 +500,13 @@ abstract class HttpProviderAdapter implements ProviderAdapter {
       block.promptHash == request.promptHash;
 }
 
-Future<String> _readLimited(Stream<List<int>> source) async {
+Future<String> _readLimited(
+  Stream<List<int>> source, {
+  int maxBytes = 1024 * 1024,
+}) async {
   final bytes = <int>[];
   await for (final chunk in source.timeout(const Duration(seconds: 30))) {
-    if (bytes.length + chunk.length > 1024 * 1024) {
+    if (bytes.length + chunk.length > maxBytes) {
       throw const ProviderError(
         'Provider response is too large',
         code: 'invalid_data',

@@ -28,6 +28,9 @@ class ImagesAdapter extends HttpProviderAdapter {
   static const _generationTimeout = Duration(minutes: 5);
   bool get _xaiImages => Uri.tryParse(config.baseUrl)?.host == 'api.x.ai';
 
+  bool get _openRouterImages =>
+      Uri.tryParse(config.baseUrl)?.host == 'openrouter.ai';
+
   @override
   String get endpoint => 'images/generations';
 
@@ -90,8 +93,8 @@ class ImagesAdapter extends HttpProviderAdapter {
         })
         ..body = jsonEncode(body);
     }
-    // xAI uses JSON data URIs for edits, rather than OpenAI's multipart upload.
-    if (_xaiImages) {
+    // Both use JSON data URIs, but with different routes and reference shapes.
+    if (_xaiImages || _openRouterImages) {
       var totalBytes = 0;
       final images = <JsonMap>[];
       for (final reference in references) {
@@ -112,14 +115,18 @@ class ImagesAdapter extends HttpProviderAdapter {
             code: 'invalid_image',
           );
         }
+        final url = 'data:${image.mimeType};base64,${image.base64}';
         images.add({
           'type': 'image_url',
-          'url': 'data:${image.mimeType};base64,${image.base64}',
+          if (_openRouterImages) 'image_url': {'url': url} else 'url': url,
         });
       }
       return http.AbortableRequest(
           'POST',
-          providerEndpoint(config.baseUrl, 'images/edits'),
+          providerEndpoint(
+            config.baseUrl,
+            _openRouterImages ? endpoint : 'images/edits',
+          ),
           abortTrigger: cancel.whenCancelled,
         )
         ..followRedirects = false
@@ -130,7 +137,12 @@ class ImagesAdapter extends HttpProviderAdapter {
         })
         ..body = jsonEncode({
           ...body,
-          if (images.length == 1) 'image': images.single else 'images': images,
+          if (_openRouterImages)
+            'input_references': images
+          else if (images.length == 1)
+            'image': images.single
+          else
+            'images': images,
         });
     }
     final outgoing =

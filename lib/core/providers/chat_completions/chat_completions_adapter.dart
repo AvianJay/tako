@@ -32,7 +32,10 @@ class ChatCompletionsAdapter extends HttpProviderAdapter {
         config.model.toLowerCase().split('/').last.startsWith('deepseek-'))
       'thinking': {'type': 'disabled'},
     if (config.capabilities.imageGeneration == ImageGenerationMode.chatOutput)
-      'modalities': ['text', 'image'],
+      'modalities': [
+        if (config.capabilities.modalities.textOutput != false) 'text',
+        'image',
+      ],
     if ({
       'api.openai.com',
       'api.moonshot.ai',

@@ -1176,7 +1176,8 @@ class AppController extends ChangeNotifier {
       'app_name': kAppName,
       'device_kind': 'phone',
       'provider_name': '${provider.displayName} (${provider.model})',
-      'on_device': provider.isLocal,
+      'model_id': provider.model,
+      'on_device': provider.apiType == ApiType.onDevice,
       'small_model': false,
       'markdown': true,
       // Built-in engines have little room for prompt; their replies still

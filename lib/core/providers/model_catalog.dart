@@ -1,3 +1,5 @@
+import 'model_identity.dart';
+import 'model_modalities.dart';
 import 'provider_config.dart';
 
 /// Offline presets verified against publisher documentation on 2026-10-13.
@@ -13,6 +15,7 @@ class ModelSpec {
     this.imageReferenceInput = false,
     this.maxReferenceImages,
     this.officialId,
+    this.modalities = const ModelModalities(),
   });
   final int contextWindow;
   final int maxOutputTokens;
@@ -23,7 +26,9 @@ class ModelSpec {
   final bool imageReferenceInput;
   final int? maxReferenceImages;
   final String? officialId;
+  final ModelModalities modalities;
   ProviderCapabilities get capabilities => ProviderCapabilities(
+    modalities: modalities,
     contextWindow: contextWindow,
     tools: tools,
     vision: vision,
@@ -35,13 +40,78 @@ class ModelSpec {
 }
 
 abstract final class ModelCatalog {
-  static ModelSpec? detect(String model) {
-    var id = model.trim().toLowerCase().split('/').last;
-    // OpenRouter's routing variants do not change model capabilities.
-    id = id.replaceFirst(RegExp(r':(?:free|nitro|online)$'), '');
-    // Snapshot suffixes and standard vendor prefixes retain the base model's
-    // documented defaults. Arbitrary future family members remain unknown.
-    id = id.replaceFirst(RegExp(r'-(?:20\d{2}-\d{2}-\d{2}|20\d{6})$'), '');
+  static ModelSpec? detect(
+    String model, {
+    ModelModalities modalities = const ModelModalities(),
+  }) {
+    final id = catalogModelId(model);
+    final preset = _preset(id) ?? _imageFallback(id);
+    if (modalities.isEmpty) return preset;
+    // An aggregate router advertises the union of its backends, not its own
+    // ability to generate an image for this request.
+    final router =
+        model.trim().toLowerCase().split(':').first == 'openrouter/auto';
+    final mode = switch (router ? false : modalities.imageOutput) {
+      false => ImageGenerationMode.none,
+      true when modalities.surface == ModelSurface.images =>
+        ImageGenerationMode.imagesApi,
+      true
+          when modalities.surface == ModelSurface.chat ||
+              modalities.textOutput == true =>
+        ImageGenerationMode.chatOutput,
+      true =>
+        preset?.imageGeneration == ImageGenerationMode.chatOutput
+            ? ImageGenerationMode.chatOutput
+            : ImageGenerationMode.imagesApi,
+      null => preset?.imageGeneration ?? ImageGenerationMode.none,
+    };
+    final references =
+        modalities.imageInput ??
+        (modalities.referenceLimit != null ||
+            (preset?.imageReferenceInput ?? false));
+    final refs =
+        mode != ImageGenerationMode.none &&
+        modalities.referenceLimit != 0 &&
+        references;
+    return ModelSpec(
+      preset?.contextWindow ?? 32768,
+      preset?.maxOutputTokens ?? 4096,
+      tools: mode == ImageGenerationMode.none && (preset?.tools ?? false),
+      vision: modalities.imageInput ?? preset?.vision ?? false,
+      reasoning: preset?.reasoning ?? false,
+      imageGeneration: mode,
+      imageReferenceInput: refs,
+      maxReferenceImages: refs
+          ? modalities.referenceLimit ?? preset?.maxReferenceImages
+          : null,
+      officialId: preset?.officialId,
+      modalities: modalities,
+    );
+  }
+
+  // The family tells us the operation, not the exact token or edit limits.
+  // Non-native protocols require an OpenAI-compatible gateway.
+  static ModelSpec? _imageFallback(String id) {
+    final family = imageFamily(id);
+    if (family == null) return null;
+    final chat = family == ImageFamily.geminiImage;
+    return ModelSpec(
+      32768,
+      4096,
+      tools: false,
+      vision: chat,
+      imageGeneration: chat
+          ? ImageGenerationMode.chatOutput
+          : ImageGenerationMode.imagesApi,
+      imageReferenceInput:
+          chat ||
+          family == ImageFamily.gptImage ||
+          (family == ImageFamily.grokImage &&
+              id.startsWith('grok-imagine-image')),
+    );
+  }
+
+  static ModelSpec? _preset(String id) {
     if (id.startsWith('claude-')) id = id.replaceAll('.', '-');
     return switch (id) {
       // https://developers.openai.com/api/reference/python/resources/images/methods/edit
