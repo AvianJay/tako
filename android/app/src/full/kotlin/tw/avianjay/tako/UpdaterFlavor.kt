@@ -20,7 +20,8 @@ object UpdaterFlavor {
                     "info" -> {
                         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
                         result.success(mapOf("abis" to Build.SUPPORTED_ABIS.toList(),
-                            "version" to info.versionName, "commit" to BuildConfig.BUILD_COMMIT,
+                            "version" to info.versionName, "build" to BuildConfig.BUILD_NUMBER,
+                            "commit" to BuildConfig.BUILD_COMMIT, "channel" to BuildConfig.BUILD_CHANNEL,
                             "installedAt" to info.lastUpdateTime))
                     }
                     "prepareInstall" -> {

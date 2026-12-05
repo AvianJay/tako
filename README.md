@@ -173,8 +173,8 @@ The app enforces safety; the model only proposes actions.
   - your configured iCTRL runner, using authenticated encrypted RPC envelopes.
   - the sites, YouTube and OpenStreetMap tiles behind previews in replies,
     when you tap them or turn on automatic loading.
-  - GitHub nightly release metadata and APK downloads, when you use the Android
-    `full` updater.
+  - GitHub release metadata and APK downloads, when you use the Android `full`
+    updater.
 
 ## Requirements
 
@@ -194,11 +194,11 @@ dart run pigeon --input pigeons/control_api.dart
 dart run pigeon --input pigeons/ios_api.dart
 dart run build_runner build --delete-conflicting-outputs
 flutter build apk --release --split-per-abi                  # full flavor
-flutter build apk --release --split-per-abi --flavor play    # play flavor
+flutter build appbundle --release --flavor play              # play flavor
 flutter build ios --release --no-codesign                    # on macOS
 ```
 
-The APKs are written to `build/app/outputs/flutter-apk/`, one per ABI. Each ABI gets its own version code: 1000 + build number for armeabi-v7a, 2000 + build number for arm64-v8a, and 4000 + build number for x86_64.
+The APKs are written to `build/app/outputs/flutter-apk/`, one per ABI. Each ABI gets its own version code: 1000 + build number for armeabi-v7a, 2000 + build number for arm64-v8a, and 4000 + build number for x86_64. The `play` app bundle is written to `build/app/outputs/bundle/playRelease/`; its version code is the build number, and Google Play serves each device the libraries for its ABI.
 
 | ABI | Size | For |
 | --- | --- | --- |
@@ -212,19 +212,29 @@ There are two build flavors:
 
 | Flavor | Contents |
 | --- | --- |
-| `full` (default) | Everything, including screen control. |
-| `play` | No accessibility service, for distribution on Google Play. |
+| `full` (default) | Everything, including screen control and the updater. |
+| `play` | No accessibility service, updater or package-install permission; built as an app bundle for Google Play. |
 
-The Android `full` build includes **Settings → App updates**. It checks GitHub
-nightly releases, downloads the APK for the device's architecture, verifies the
-release checksum when provided, and opens Android's installer after checking
-that the package and signing certificate match. CI embeds its commit so nightly
-updates can be detected even when the version number is unchanged. The `play`
-build has no updater or package-install permission.
+The Android `full` build includes **Settings → App updates**, with two channels:
 
-Every push to `main` updates the [nightly release](https://github.com/AvianJay/tako/releases/tag/nightly) with all six APKs, named `tako-<flavor>-<abi>.apk`, and the unsigned iOS build, `tako-ios-unsigned.ipa`, after both platform builds succeed.
+- **Release** follows the latest numbered GitHub release and offers it when its
+  version is higher than the installed one.
+- **Nightly** follows the nightly release and offers it when it was built from a
+  different commit. CI embeds its commit, so nightly updates are detected even
+  when the version number is unchanged.
 
-CI signs the release APKs on pushes using the GitHub Actions secrets
+The screen starts on the channel that CI built the installed APK for (release
+for version tags, nightly otherwise) and remembers a different choice. Neither
+channel offers a lower version, which Android would refuse. The updater
+downloads the APK for the device's architecture, verifies the release checksum
+when provided, and opens Android's installer after checking that the package
+and signing certificate match.
+
+Every push to `main` updates the [nightly release](https://github.com/AvianJay/tako/releases/tag/nightly) with the three `full` APKs, named `tako-full-<abi>.apk`, the `play` app bundle, `tako-play.aab`, and the unsigned iOS build, `tako-ios-unsigned.ipa`, after both platform builds succeed.
+
+To publish a release, raise `version` in `pubspec.yaml`, then push a tag `v` plus that version without the build number, such as `v0.5.0` for `0.5.0+21`. CI fails if the tag and `pubspec.yaml` disagree. It builds the same files for the release channel and publishes them as the latest release, named after the tag.
+
+CI signs the release APKs and the app bundle on pushes using the GitHub Actions secrets
 `KEYSTORE_BASE64` (the base64-encoded keystore), `KEYSTORE_ALIAS`, and
 `KEYSTORE_PASSWORD`. The password must match both the keystore password and the
 key password. Push builds fail if any signing secret is missing. Pull-request
@@ -305,7 +315,7 @@ The iOS app shares everything above except what iOS does not allow:
 | Screen control | iCTRL runner on the phone, automatically detected at `127.0.0.1:8200`, with one pairing approval. LAN/Tailscale endpoints can be configured in Device control settings. |
 | Notifications | Notification access is unavailable. Live Activity progress appears on the Lock Screen and Dynamic Island, with a Stop link; background execution is limited by iOS. |
 
-CI builds it with `flutter build ios --release --no-codesign` and packages `Tako.app` under `Payload/` as `tako-ios-unsigned.ipa`. The IPA is available as a workflow artifact and in the nightly release. It must be signed before installation on an iOS device. It has not been run on a device or simulator yet.
+CI builds it with `flutter build ios --release --no-codesign` and packages `Tako.app` under `Payload/` as `tako-ios-unsigned.ipa`. The IPA is available as a workflow artifact and in the nightly and version releases. It must be signed before installation on an iOS device. It has not been run on a device or simulator yet.
 
 ## Project structure
 
@@ -320,7 +330,7 @@ CI builds it with `flutter build ios --release --no-codesign` and packages `Tako
 | `pigeons` | Typed definitions of the native APIs. |
 | `assets/prompts/system_prompt.md` | The system prompt template (Mustache). |
 | `assets/branding` | The app icon. The launcher, status bar and launch screen drawables, the iOS app icons (square, without transparency), and `lib/ui/brand/tako_mark.dart` use the same geometry; change them together. |
-| `android/app/src/full` | The accessibility service and the approval prompt drawn over other apps. The `play` flavor leaves these out. |
+| `android/app/src/full` | The accessibility service, the approval prompt drawn over other apps and the updater's installer. The `play` flavor leaves these out. |
 | `ios/Runner` | The iOS host app: device tools, backup exclusion for model files and Shortcuts callbacks (`TakoNative.swift`, `IosDeviceApi.swift`), and Foundation Models and Image Playground (`AppleIntelligenceHost.swift`). The `full` Xcode scheme matches the default flavor. |
 | `test` | Unit, agent-loop and widget tests. |
 | `integration_test` | On-device checks of screen control, Termux, notifications and the browser. |

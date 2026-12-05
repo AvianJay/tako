@@ -28,6 +28,12 @@ android {
         val buildCommit = providers.environmentVariable("GITHUB_SHA").orNull
             ?.takeIf { it.matches(Regex("[0-9a-f]{40}")) } ?: ""
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
+        // CI builds version tags for the release update channel and branches for nightly.
+        val buildChannel = providers.environmentVariable("TAKO_UPDATE_CHANNEL").orNull
+            ?.takeIf { it == "release" || it == "nightly" } ?: ""
+        buildConfigField("String", "BUILD_CHANNEL", "\"$buildChannel\"")
+        // Split APKs add an ABI offset to the version code; the updater compares this.
+        buildConfigField("int", "BUILD_NUMBER", "${flutter.versionCode}")
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = providers.gradleProperty("tako.applicationId").get()
         manifestPlaceholders["takoAppName"] = providers.gradleProperty("tako.appName").get()

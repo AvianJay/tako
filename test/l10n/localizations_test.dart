@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tako/data/database.dart';
+import 'package:tako/data/settings_repository.dart';
 import 'package:tako/l10n/gen/app_localizations.dart';
 import 'package:tako/ui/settings/app_update_screen.dart';
 
@@ -28,12 +31,14 @@ void main() {
 
   for (final locale in [const Locale('zh'), const Locale('zh', 'TW')]) {
     testWidgets('updater displays Chinese labels for $locale', (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
       await tester.pumpWidget(
         MaterialApp(
           locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const AppUpdateScreen(),
+          home: AppUpdateScreen(settings: SettingsRepository(database)),
         ),
       );
       await tester.pumpAndSettle();
@@ -55,7 +60,11 @@ void main() {
         l.checkUpdates,
         l.downloadUpdate,
         l.updateAvailable,
-        l.updateCurrent,
+        l.updateChannel,
+        l.updateChannelRelease,
+        l.updateChannelHelp,
+        l.updateCurrentRelease,
+        l.updateCurrentNightly,
         l.updateCheckFailed,
         l.updateInstallPermission,
         l.updateInstallerOpened,

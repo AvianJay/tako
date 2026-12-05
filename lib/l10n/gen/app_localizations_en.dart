@@ -39,7 +39,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdatesHelp =>
-      'Check and install Android full updates from GitHub nightly releases.';
+      'Check and install Android full updates from GitHub releases.';
+
+  @override
+  String get updateChannel => 'Update channel';
+
+  @override
+  String get updateChannelRelease => 'Release';
+
+  @override
+  String get updateChannelNightly => 'Nightly';
+
+  @override
+  String get updateChannelHelp =>
+      'Releases are numbered versions. Nightly builds follow every change on main and may be unstable.';
 
   @override
   String get installedVersion => 'Installed version';
@@ -54,7 +67,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateAvailable => 'An update is available.';
 
   @override
-  String get updateCurrent => 'You have the latest nightly build.';
+  String get updateCurrentRelease => 'No newer release is available.';
+
+  @override
+  String get updateCurrentNightly => 'You have the latest nightly build.';
 
   @override
   String get updateCheckFailed =>

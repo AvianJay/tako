@@ -12,9 +12,25 @@ class AndroidAppUpdater {
   static bool get isAvailable => Platform.isAndroid && appFlavor == 'full';
   static const _channel = MethodChannel('tw.avianjay.tako/updater');
 
-  Future<Map<Object?, Object?>> installedInfo() async {
+  Future<InstalledApp> installedInfo() async {
     if (!isAvailable) throw UnsupportedError('Updater requires Android full');
-    return await _channel.invokeMapMethod<Object?, Object?>('info') ?? {};
+    final info =
+        await _channel.invokeMapMethod<Object?, Object?>('info') ?? const {};
+    final versionName = info['version'] as String? ?? '';
+    final build = info['build'] as int?;
+    return InstalledApp(
+      abis: (info['abis'] as List<Object?>? ?? []).whereType<String>().toList(),
+      versionName: versionName,
+      version: AppVersion.tryParse(
+        build == null ? versionName : '$versionName+$build',
+      ),
+      commit: info['commit'] as String? ?? '',
+      channel: UpdateChannel.values.asNameMap()[info['channel']],
+      installedAt: DateTime.fromMillisecondsSinceEpoch(
+        info['installedAt'] as int? ?? 0,
+        isUtc: true,
+      ),
+    );
   }
 
   /// Returns false after opening Android's install-source permission screen.

@@ -438,7 +438,9 @@ class SettingsScreen extends ConsumerWidget {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push<void>(
                     context,
-                    MaterialPageRoute(builder: (_) => const AppUpdateScreen()),
+                    MaterialPageRoute(
+                      builder: (_) => AppUpdateScreen(settings: app.settings),
+                    ),
                   ),
                 ),
               ListTile(

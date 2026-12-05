@@ -1,18 +1,30 @@
 import 'package:flutter/material.dart';
 
 import '../../core/updates/app_update.dart';
+import '../../data/settings_repository.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../platform/android/app_updater.dart';
 
 class AppUpdateScreen extends StatefulWidget {
-  const AppUpdateScreen({super.key});
+  const AppUpdateScreen({
+    super.key,
+    required this.settings,
+    this.updater,
+    this.repository,
+  });
+  final SettingsRepository settings;
+  // Tests stand in for the platform and GitHub.
+  final AndroidAppUpdater? updater;
+  final AppUpdateRepository? repository;
   @override
   State<AppUpdateScreen> createState() => _AppUpdateScreenState();
 }
 
 class _AppUpdateScreenState extends State<AppUpdateScreen> {
-  final _updater = AndroidAppUpdater();
-  Map<Object?, Object?> _installed = {};
+  static const _channelKey = 'updates.channel';
+  late final _updater = widget.updater ?? AndroidAppUpdater();
+  InstalledApp? _installed;
+  UpdateChannel? _channel;
   AppUpdate? _update;
   bool _checking = false;
   bool _downloading = false;
@@ -31,31 +43,49 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
       _checking = true;
       _status = null;
       _update = null;
+      _available = false;
     });
     try {
-      final installed = await _updater.installedInfo();
-      final abis = (installed['abis'] as List<Object?>? ?? [])
-          .whereType<String>()
-          .toList();
-      final update = await AppUpdateRepository().check(abis);
+      final installed = _installed ?? await _updater.installedInfo();
+      // A saved choice wins; otherwise follow the channel this build came from.
+      final channel =
+          _channel ??
+          UpdateChannel.values.asNameMap()[await widget.settings.getString(
+            _channelKey,
+          )] ??
+          installed.channel ??
+          UpdateChannel.release;
       if (!mounted) return;
       setState(() {
         _installed = installed;
+        _channel = channel;
+      });
+      final update = await (widget.repository ?? AppUpdateRepository()).check(
+        channel,
+        installed.abis,
+      );
+      if (!mounted) return;
+      setState(() {
         _update = update;
-        _available = update.isNewerThan(
-          installedCommit: installed['commit'] as String? ?? '',
-          installedAt: DateTime.fromMillisecondsSinceEpoch(
-            installed['installedAt'] as int? ?? 0,
-            isUtc: true,
-          ),
-        );
-        _status = _available ? 'updateAvailable' : 'updateCurrent';
+        _available = update?.isNewerThan(installed) ?? false;
+        _status = _available
+            ? 'updateAvailable'
+            : switch (channel) {
+                UpdateChannel.release => 'updateCurrentRelease',
+                UpdateChannel.nightly => 'updateCurrentNightly',
+              };
       });
     } catch (_) {
       if (mounted) setState(() => _status = 'updateCheckFailed');
     } finally {
       if (mounted) setState(() => _checking = false);
     }
+  }
+
+  void _selectChannel(UpdateChannel channel) {
+    setState(() => _channel = channel);
+    widget.settings.setString(_channelKey, channel.name).ignore();
+    _check();
   }
 
   Future<void> _install() async {
@@ -90,7 +120,8 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
     final l = AppLocalizations.of(context);
     final status = switch (_status) {
       'updateAvailable' => l.updateAvailable,
-      'updateCurrent' => l.updateCurrent,
+      'updateCurrentRelease' => l.updateCurrentRelease,
+      'updateCurrentNightly' => l.updateCurrentNightly,
       'updateCheckFailed' => l.updateCheckFailed,
       'updateInstallPermission' => l.updateInstallPermission,
       'updateInstallerOpened' => l.updateInstallerOpened,
@@ -109,8 +140,36 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
               children: [
                 Text(l.appUpdatesHelp),
                 const SizedBox(height: 20),
-                if (_installed['version'] != null)
-                  Text('${l.installedVersion}: ${_installed['version']}'),
+                if (_channel case final channel?) ...[
+                  Text(
+                    l.updateChannel,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<UpdateChannel>(
+                    segments: [
+                      ButtonSegment(
+                        value: UpdateChannel.release,
+                        label: Text(l.updateChannelRelease),
+                      ),
+                      ButtonSegment(
+                        value: UpdateChannel.nightly,
+                        label: Text(l.updateChannelNightly),
+                      ),
+                    ],
+                    selected: {channel},
+                    onSelectionChanged: _checking || _downloading
+                        ? null
+                        : (selected) => _selectChannel(selected.single),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(l.updateChannelHelp),
+                  const SizedBox(height: 20),
+                ],
+                if (_installed case final installed?)
+                  Text(
+                    '${l.installedVersion}: ${installed.version ?? installed.versionName}',
+                  ),
                 if (_update case final update?) ...[
                   const SizedBox(height: 12),
                   Text(

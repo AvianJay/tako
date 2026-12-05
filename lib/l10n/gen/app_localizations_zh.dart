@@ -37,7 +37,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appUpdates => '应用更新';
 
   @override
-  String get appUpdatesHelp => '从 GitHub nightly 检查并安装 Android full 版本更新。';
+  String get appUpdatesHelp => '从 GitHub Releases 检查并安装 Android full 版本更新。';
+
+  @override
+  String get updateChannel => '更新通道';
+
+  @override
+  String get updateChannelRelease => '正式版';
+
+  @override
+  String get updateChannelNightly => 'Nightly';
+
+  @override
+  String get updateChannelHelp => '正式版是有版本号的发布；nightly 跟随 main 的每次变更，可能不稳定。';
 
   @override
   String get installedVersion => '已安装版本';
@@ -52,7 +64,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateAvailable => '有可用更新。';
 
   @override
-  String get updateCurrent => '目前已是最新 nightly 版本。';
+  String get updateCurrentRelease => '目前没有更新的正式版。';
+
+  @override
+  String get updateCurrentNightly => '目前已是最新 nightly 版本。';
 
   @override
   String get updateCheckFailed => '无法检查更新，请稍后再试。';
@@ -2192,7 +2207,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get appUpdates => '應用程式更新';
 
   @override
-  String get appUpdatesHelp => '從 GitHub nightly 檢查並安裝 Android full 版本更新。';
+  String get appUpdatesHelp => '從 GitHub Releases 檢查並安裝 Android full 版本更新。';
+
+  @override
+  String get updateChannel => '更新通道';
+
+  @override
+  String get updateChannelRelease => '正式版';
+
+  @override
+  String get updateChannelNightly => 'Nightly';
+
+  @override
+  String get updateChannelHelp => '正式版是有版本號的發布；nightly 跟隨 main 的每次變更，可能不穩定。';
 
   @override
   String get installedVersion => '已安裝版本';
@@ -2207,7 +2234,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get updateAvailable => '有可用更新。';
 
   @override
-  String get updateCurrent => '目前已是最新 nightly 版本。';
+  String get updateCurrentRelease => '目前沒有更新的正式版。';
+
+  @override
+  String get updateCurrentNightly => '目前已是最新 nightly 版本。';
 
   @override
   String get updateCheckFailed => '無法檢查更新，請稍後再試。';

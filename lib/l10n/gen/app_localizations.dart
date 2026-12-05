@@ -156,8 +156,32 @@ abstract class AppLocalizations {
   /// No description provided for @appUpdatesHelp.
   ///
   /// In zh, this message translates to:
-  /// **'从 GitHub nightly 检查并安装 Android full 版本更新。'**
+  /// **'从 GitHub Releases 检查并安装 Android full 版本更新。'**
   String get appUpdatesHelp;
+
+  /// No description provided for @updateChannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新通道'**
+  String get updateChannel;
+
+  /// No description provided for @updateChannelRelease.
+  ///
+  /// In zh, this message translates to:
+  /// **'正式版'**
+  String get updateChannelRelease;
+
+  /// No description provided for @updateChannelNightly.
+  ///
+  /// In zh, this message translates to:
+  /// **'Nightly'**
+  String get updateChannelNightly;
+
+  /// No description provided for @updateChannelHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'正式版是有版本号的发布；nightly 跟随 main 的每次变更，可能不稳定。'**
+  String get updateChannelHelp;
 
   /// No description provided for @installedVersion.
   ///
@@ -183,11 +207,17 @@ abstract class AppLocalizations {
   /// **'有可用更新。'**
   String get updateAvailable;
 
-  /// No description provided for @updateCurrent.
+  /// No description provided for @updateCurrentRelease.
+  ///
+  /// In zh, this message translates to:
+  /// **'目前没有更新的正式版。'**
+  String get updateCurrentRelease;
+
+  /// No description provided for @updateCurrentNightly.
   ///
   /// In zh, this message translates to:
   /// **'目前已是最新 nightly 版本。'**
-  String get updateCurrent;
+  String get updateCurrentNightly;
 
   /// No description provided for @updateCheckFailed.
   ///
