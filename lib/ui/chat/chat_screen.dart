@@ -11,6 +11,7 @@ import '../../app/app_info.dart';
 import '../../core/browser/browser_capability.dart';
 import '../../core/chat/content_block.dart';
 import '../../core/chat/message.dart';
+import '../../core/den/den_client.dart';
 import '../../core/on_device/on_device_capability.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../automation/automation_screen.dart';
@@ -50,15 +51,58 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       .services
       .browser;
 
+  StreamSubscription<DenRun>? _finishedRuns;
+
   @override
   void initState() {
     super.initState();
     // Visible model sessions request the browser screen so the user can watch.
     _browser.onRequestOpen = _showBrowserForModel;
+    _finishedRuns = ref
+        .read(appControllerProvider)
+        .den
+        .finishedRuns
+        .listen(_runFinished);
+  }
+
+  /// Says when the Den finished answering a chat that is not open.
+  void _runFinished(DenRun run) {
+    final app = ref.read(appControllerProvider);
+    // Stopped runs were stopped by the person, who needs no notice.
+    if (!mounted ||
+        run.status == 'stopped' ||
+        run.conversationId == app.conversation?.id) {
+      return;
+    }
+    final l = AppLocalizations.of(context);
+    var title =
+        app.conversations
+            .where((c) => c.id == run.conversationId)
+            .firstOrNull
+            ?.title ??
+        run.title;
+    if (title.trim().isEmpty) title = l.denRunUntitled;
+    final failed = run.status == 'error';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          failed ? l.denRunFailedIn(title) : l.denRunFinishedIn(title),
+        ),
+        action: SnackBarAction(
+          label: l.denRunOpen,
+          onPressed: () {
+            final current = ref.read(appControllerProvider);
+            if (current.busy) return;
+            _run(() => current.openConversation(run.conversationId));
+          },
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    unawaited(_finishedRuns?.cancel());
     if (_browser.onRequestOpen == _showBrowserForModel) {
       _browser.onRequestOpen = null;
     }
@@ -285,8 +329,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         children: [
                           _attachmentMenu(app, l),
                           const Spacer(),
-                          if (app.busy)
+                          if (app.busy || app.remoteRunning)
                             IconButton.filled(
+                              key: const ValueKey('composer-stop'),
                               tooltip: l.stop,
                               onPressed: app.stop,
                               icon: const Icon(Icons.stop_rounded),
@@ -544,6 +589,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _messageActions(ChatMessage message) async {
     final app = ref.read(appControllerProvider);
     final l = AppLocalizations.of(context);
+    // A message the Den is still sending can be copied, not changed.
+    final editable =
+        !app.busy &&
+        !app.remoteRunning &&
+        app.tree.messageById(message.id) != null;
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -557,12 +607,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ('markdown', Icons.code, l.copyMarkdown),
                 ('select', Icons.text_fields, l.selectText),
                 ('share', Icons.ios_share, l.share),
-                if (!app.busy && message.role == MessageRole.user)
+                if (editable && message.role == MessageRole.user)
                   ('edit', Icons.edit_outlined, l.edit),
-                if (!app.busy && message.role == MessageRole.assistant)
+                if (editable && message.role == MessageRole.assistant)
                   ('regenerate', Icons.refresh, l.regenerate),
-                if (!app.busy) ('rewind', Icons.history, l.rewind),
-                if (!app.busy)
+                if (editable) ('rewind', Icons.history, l.rewind),
+                if (editable)
                   ('deleteAfter', Icons.delete_sweep_outlined, l.rewindDelete),
                 if (message.contextEnvelope != null)
                   ('context', Icons.data_object, l.developerContext),
@@ -803,6 +853,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     'emptyResponse' => l.emptyResponse,
     'toolsLater' => l.toolsLater,
     'operationFailed' => l.operationFailed,
+    'denRunFailed' => l.denRunFailed,
     _ => code ?? l.operationFailed,
   };
 
@@ -878,11 +929,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(
-                            DateFormat.MMMd(
-                              l.localeName,
-                            ).format(chat.updatedAt.toLocal()),
-                          ),
+                          subtitle: app.den.runningIn(chat.id)
+                              ? Row(
+                                  key: ValueKey('den-running-${chat.id}'),
+                                  children: [
+                                    const SizedBox(
+                                      width: 10,
+                                      height: 10,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.5,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        l.denRunInList,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  DateFormat.MMMd(
+                                    l.localeName,
+                                  ).format(chat.updatedAt.toLocal()),
+                                ),
                           onTap: app.busy
                               ? null
                               : () async {
@@ -1058,7 +1130,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               message.role == MessageRole.assistant &&
                   message.id == _latestId &&
                   message.status == MessageStatus.done &&
-                  !app.busy
+                  !app.busy &&
+                  !app.remoteRunning
               ? (text) => _run(() => app.send(text))
               : null,
           web: WebEmbeds(
@@ -1187,8 +1260,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     AppLocalizations l,
   ) {
     final color = Theme.of(context).colorScheme;
-    final siblings = app.tree.siblingsOf(message.id);
+    final siblings = _siblings(app, message.id);
     final branch = siblings.indexWhere((m) => m.id == message.id);
+    final locked = app.busy || app.remoteRunning;
     return Wrap(
       key: ValueKey('message-metadata-${message.id}'),
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -1205,7 +1279,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             visualDensity: VisualDensity.compact,
             tooltip: l.previousBranch,
             icon: const Icon(Icons.chevron_left, size: 18),
-            onPressed: app.busy || branch <= 0
+            onPressed: locked || branch <= 0
                 ? null
                 : () => _run(() => app.switchBranch(siblings[branch - 1])),
           ),
@@ -1217,7 +1291,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             visualDensity: VisualDensity.compact,
             tooltip: l.nextBranch,
             icon: const Icon(Icons.chevron_right, size: 18),
-            onPressed: app.busy || branch >= siblings.length - 1
+            onPressed: locked || branch >= siblings.length - 1
                 ? null
                 : () => _run(() => app.switchBranch(siblings[branch + 1])),
           ),
@@ -1225,7 +1299,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (message.status == MessageStatus.error ||
             message.status == MessageStatus.stopped)
           TextButton.icon(
-            onPressed: app.busy
+            onPressed: locked
                 ? null
                 : () => _run(() => app.retryResponse(message)),
             icon: const Icon(Icons.refresh, size: 16),
@@ -1395,7 +1469,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   for (final message in entry.messages)
                     if (message.role == MessageRole.assistant &&
                         message.id != last.id &&
-                        app.tree.siblingsOf(message.id).length > 1)
+                        _siblings(app, message.id).length > 1)
                       _intermediateBranch(message, app, l),
                   KeyedSubtree(
                     key: ValueKey('assistant-turn-metadata-${entry.anchor.id}'),
@@ -1410,13 +1484,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  /// A message's branches; none for one the Den has not synced yet.
+  List<ChatMessage> _siblings(AppController app, String id) =>
+      app.tree.messageById(id) == null ? const [] : app.tree.siblingsOf(id);
+
   Widget _intermediateBranch(
     ChatMessage message,
     AppController app,
     AppLocalizations l,
   ) {
-    final siblings = app.tree.siblingsOf(message.id);
+    final siblings = _siblings(app, message.id);
     final branch = siblings.indexWhere((m) => m.id == message.id);
+    final locked = app.busy || app.remoteRunning;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1424,7 +1503,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           visualDensity: VisualDensity.compact,
           tooltip: l.previousBranch,
           icon: const Icon(Icons.chevron_left, size: 18),
-          onPressed: app.busy || branch <= 0
+          onPressed: locked || branch <= 0
               ? null
               : () => _run(() => app.switchBranch(siblings[branch - 1])),
         ),
@@ -1436,11 +1515,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           visualDensity: VisualDensity.compact,
           tooltip: l.nextBranch,
           icon: const Icon(Icons.chevron_right, size: 18),
-          onPressed: app.busy || branch >= siblings.length - 1
+          onPressed: locked || branch >= siblings.length - 1
               ? null
               : () => _run(() => app.switchBranch(siblings[branch + 1])),
         ),
       ],
+    );
+  }
+
+  /// What the Den is doing while no reply text is streaming: waiting in its
+  /// queue, or preparing the next step.
+  Widget _remoteStatus(AppController app, AppLocalizations l) {
+    final reply = app.remoteReply;
+    final theme = Theme.of(context);
+    return Padding(
+      key: const ValueKey('den-run-status'),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              reply?.queued ?? false ? l.denRunQueued : l.denRunWorking,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1489,10 +1597,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     final timeline = _timeline;
     final wide = MediaQuery.sizeOf(context).width >= 1000;
-    final continuations = visible.isEmpty
+    // While the Den answers, the end of the branch is still growing.
+    final continuations = visible.isEmpty || app.remoteRunning
         ? const <ChatMessage>[]
         : app.tree.childrenOf(visible.last.id);
-    final continuationRows = continuations.isEmpty ? 0 : 1;
+    final remoteStatus =
+        app.remoteRunning &&
+        visible.lastOrNull?.status != MessageStatus.streaming &&
+        app.remoteReply?.activity != 'tool';
+    final continuationRows = continuations.isEmpty && !remoteStatus ? 0 : 1;
     return Scaffold(
       drawer: wide ? null : Drawer(child: _history(app, l, drawer: true)),
       body: Row(
@@ -1762,7 +1875,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 reverse: true,
                                 findChildIndexCallback: (key) {
                                   if (key ==
-                                      const ValueKey('chat-continuations')) {
+                                          const ValueKey(
+                                            'chat-continuations',
+                                          ) ||
+                                      key == const ValueKey('den-run-status')) {
                                     return continuationRows == 0 ? null : 0;
                                   }
                                   if (key is! ValueKey<String>) return null;
@@ -1777,6 +1893,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 ),
                                 itemCount: timeline.length + continuationRows,
                                 itemBuilder: (context, reverseIndex) {
+                                  if (reverseIndex < continuationRows &&
+                                      remoteStatus) {
+                                    return _remoteStatus(app, l);
+                                  }
                                   if (reverseIndex < continuationRows) {
                                     return Padding(
                                       key: const ValueKey('chat-continuations'),

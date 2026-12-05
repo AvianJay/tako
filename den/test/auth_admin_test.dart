@@ -38,9 +38,12 @@ void main() {
   test('setup token is per start, single use, and info matches v1', () async {
     h = Harness(admin: false);
     final info = await h.jsonCall('GET', 'v1/info');
-    expect(info['version'], '0.2.0');
+    expect(info['version'], '0.3.0');
     expect(info['setupRequired'], true);
-    expect(info['features'], containsAll(['device-login', 'oauth']));
+    expect(
+      info['features'],
+      containsAll(['device-login', 'oauth', 'runs', 'connectors', 'web_fetch']),
+    );
     await h.expectError(
       'POST',
       'v1/setup',
@@ -579,6 +582,8 @@ void main() {
       expect(second['effectivePermissions'], {
         'useSharedProviders': true,
         'ownProviders': true,
+        'ownConnectors': true,
+        'cloudRuns': true,
         'dailyTokenLimit': null,
       });
       await h.jsonCall(
@@ -635,6 +640,8 @@ void main() {
     expect(me['permissions'], {
       'useSharedProviders': false,
       'ownProviders': true,
+      'ownConnectors': true,
+      'cloudRuns': true,
       'dailyTokenLimit': 20,
     });
     await h.jsonCall(
@@ -651,6 +658,8 @@ void main() {
       {
         'useSharedProviders': false,
         'ownProviders': true,
+        'ownConnectors': true,
+        'cloudRuns': true,
         'dailyTokenLimit': 10,
       },
     );

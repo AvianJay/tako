@@ -1,9 +1,11 @@
 // Drives the web app in headless Chrome over the DevTools protocol, through
 // every page: first-run setup, the admin tabs, chat with a streamed reply and
-// sync with another device, settings, registering with an invite, and
-// approving an app's browser sign-in. Needs a fresh server whose only
-// upstream is tool/fake_upstream.mjs:
+// sync with another device, cloud tasks with a connector's tool and two
+// chats at once, settings, registering with an invite, and approving an
+// app's browser sign-in. Needs a fresh server whose only upstream is
+// tool/fake_upstream.mjs, and tool/fake_mcp.mjs for the connector:
 //   node tool/fake_upstream.mjs 18080
+//   node tool/fake_mcp.mjs 18081
 //   OLLAMA_URL=http://127.0.0.1:18080 TAKO_DATA=<empty dir> dart run bin/tako_den.dart
 //   node tool/web_check.mjs http://127.0.0.1:8787 <setup token from the log>
 // Environment: CHROME (browser path), WINDOW (e.g. 390,844), SHOTS (folder),
@@ -130,6 +132,9 @@ const api = async (path, token, body, method) => {
   return res.status === 202 ? { pending: true } : res.json();
 };
 const step = (name) => console.log(`- ${name}`);
+const ask = (message) =>
+  evaluate(`(document.querySelector('.model').value = 'echo/echo-1') && (document.querySelector('.composer textarea').value = ${JSON.stringify(message)}) && document.querySelector('.composer').requestSubmit() || true`);
+const sendLabel = `document.querySelector('.send').textContent`;
 
 let failed = false;
 try {
@@ -172,11 +177,12 @@ try {
   await evaluate(`fill('Id', 'echo') && fill('Display name', 'Echo') && fill('Base URL', 'http://127.0.0.1:18080/v1') && fill('Model allowlist', 'echo-1') && submit()`);
   await waitFor(`!document.querySelector('dialog[open]') && text().includes('Echo')`, 'shared provider added');
   await evaluate(`click('Test', [...document.querySelectorAll('tr')].find((r) => r.textContent.includes('Echo')))`);
-  await waitFor(`toasts().includes('1 models found')`, 'provider test');
+  await waitFor(`toasts().includes('1 model found')`, 'provider test');
   await shot('admin-providers');
 
   step('admin: sign-in methods');
   await go('/admin?tab=oauth');
+  await waitFor(`button('Add')`, 'sign-in methods tab');
   await evaluate(`click('Add')`);
   await evaluate(`fill('Type', 'discord')`);
   await waitFor(`document.querySelector('dialog[open] code').textContent.endsWith('/v1/auth/oauth/discord/callback')`, 'redirect URI preview');
@@ -191,6 +197,7 @@ try {
 
   step('admin: invites and usage');
   await go('/admin?tab=invites');
+  await waitFor(`button('Create invite')`, 'invites tab');
   await evaluate(`click('Create invite')`);
   await evaluate(`fill('Note', 'for Bob') && submit()`);
   await waitFor(`document.querySelector('dialog[open] code')?.textContent.includes('/register?invite=')`, 'invite link');
@@ -205,9 +212,10 @@ try {
   await go('/');
   await waitFor(`[...document.querySelector('.model').options].some((o) => o.value === 'echo/echo-1')`, 'models in the picker');
   console.log('  models:', await evaluate(`[...document.querySelector('.model').options].map((o) => o.value).join(', ')`));
-  await evaluate(`(document.querySelector('.model').value = 'echo/echo-1') && (document.querySelector('.composer textarea').value = 'Hello **Tako**') && document.querySelector('.composer').requestSubmit() || true`);
-  await waitFor(`document.querySelector('.send').disabled && document.querySelector('.log').textContent.includes('你說')`, 'text while streaming');
-  await waitFor(`!document.querySelector('.send').disabled`, 'reply finished', 20000);
+  await ask('Hello **Tako**');
+  // The server answers in a cloud task; the send button stops it meanwhile.
+  await waitFor(`${sendLabel} === 'Stop' && document.querySelector('.log').textContent.includes('你說')`, 'text while streaming');
+  await waitFor(`${sendLabel} === 'Send'`, 'reply finished', 20000);
   const reply = await evaluate(`document.querySelector('.msg.assistant .body').textContent`);
   const bold = await evaluate(`document.querySelector('.msg.user .body strong')?.textContent`);
   console.log('  reply:', JSON.stringify(reply), 'bold:', bold);
@@ -237,6 +245,57 @@ try {
     await evaluate(`document.querySelector('.menu-toggle').click() || true`);
   }
 
+  step('admin: cloud tasks and web tools');
+  await go('/admin?tab=cloud');
+  await waitFor(`text().includes('Allow cloud tasks')`, 'cloud settings');
+  await evaluate(`fill('Running at once per person', '2') && submit(document)`);
+  await waitFor(`toasts().includes('Saved')`, 'cloud settings saved');
+  const cloud = await api('/v1/admin/settings', admin);
+  if (cloud.runs.maxPerUser !== 2 || cloud.runs.enabled !== true || cloud.webTools.fetch !== true) throw new Error('cloud settings not saved: ' + JSON.stringify(cloud));
+  await shot('admin-cloud');
+
+  step('admin: shared connector');
+  await go('/admin?tab=connectors');
+  await waitFor(`button('Add connector')`, 'connectors tab');
+  await evaluate(`click('Add connector')`);
+  await waitFor(`document.querySelector('dialog[open]')`, 'connector dialog');
+  await evaluate(`fill('Id', 'team') && fill('MCP server URL', 'http://127.0.0.1:18081/mcp') && submit()`);
+  await waitFor(`!document.querySelector('dialog[open]') && text().includes('team__')`, 'shared connector listed');
+  await evaluate(`click('Test', [...document.querySelectorAll('tr')].find((r) => r.textContent.includes('team__')))`);
+  await waitFor(`toasts().includes('Connected to Fake MCP: 2 tools')`, 'connector test');
+  await shot('admin-connectors');
+
+  step('chat: a cloud task calls the connector');
+  await go('/');
+  await waitFor(`[...document.querySelector('.model').options].some((o) => o.value === 'echo/echo-1')`, 'models in the picker');
+  await ask('Ask the team server [tool:team__echo {"text":"ping"}]');
+  await waitFor(`${sendLabel} === 'Stop'`, 'stop while the task runs');
+  await waitFor(`[...document.querySelectorAll('.tool-card .tool-name')].some((e) => e.textContent.includes('echo'))`, 'tool card', 20000);
+  await waitFor(`${sendLabel} === 'Send' && document.querySelector('.log').textContent.includes('工具回覆')`, 'reply after the tool', 30000);
+  const toolRun = (await api('/v1/runs', admin)).runs[0];
+  if (toolRun.status !== 'done' || toolRun.toolCalls !== 1 || toolRun.connectors.length !== 1) throw new Error('tool run: ' + JSON.stringify(toolRun));
+  const toolText = await evaluate(`document.querySelector('.tool-card .tool-output')?.textContent`);
+  if (!toolText?.includes('echo: ping')) throw new Error('tool result not shown: ' + toolText);
+  await shot('chat-tool');
+
+  step('tasks: two chats at once');
+  const long = 'a message long enough that streaming its reply back takes a good while';
+  await go('/');
+  await waitFor(`document.querySelector('.model option[value="echo/echo-1"]')`, 'models again');
+  await ask(`First chat, ${long}`);
+  await waitFor(`${sendLabel} === 'Stop'`, 'first task running');
+  await evaluate(`document.querySelector('button[title="New chat"]').click() || true`);
+  await waitFor(`${sendLabel} === 'Send' && !document.querySelector('.log .msg')`, 'an empty new chat');
+  await ask(`Second chat, ${long}`);
+  await waitFor(`${sendLabel} === 'Stop'`, 'second task running');
+  const going = (await api('/v1/runs?active=1', admin)).runs;
+  if (going.length !== 2) throw new Error('expected two tasks at once: ' + JSON.stringify(going.map((r) => r.status)));
+  await go('/tasks');
+  await waitFor(`document.querySelectorAll('.task.running, .task.queued').length === 2`, 'two active tasks listed');
+  await shot('tasks');
+  await waitFor(`document.querySelectorAll('.task.running, .task.queued').length === 0 && document.querySelectorAll('.task.done').length >= 4`, 'both tasks finished', 40000);
+  await shot('tasks-done');
+
   step('settings: pairing, API key, own provider');
   await go('/settings');
   await waitFor(`text().includes('Fake phone')`, 'device list');
@@ -259,6 +318,11 @@ try {
   await waitFor(`document.querySelector('dialog[open] .error:not([hidden])')?.textContent.includes('Private addresses')`, 'private address refused');
   await shot('settings-private');
   await evaluate(`click('Cancel')`);
+  await evaluate(`click('Add connector')`);
+  await evaluate(`fill('Id', 'local') && fill('MCP server URL', 'http://127.0.0.1:18081/mcp') && submit()`);
+  await waitFor(`document.querySelector('dialog[open] .error:not([hidden])')?.textContent.includes('Private addresses')`, 'private connector refused');
+  await evaluate(`click('Cancel')`);
+  await waitFor(`text().includes('Shared connectors you can use') && text().includes('team')`, 'shared connector in settings');
   await shot('settings');
 
   step('register with an invite');

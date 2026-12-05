@@ -47,11 +47,15 @@ final class Gateway {
     String path, {
     String? body,
     String? key,
+    Future<void>? abort,
   }) async {
     await providers.check(provider);
     key ??= await providers.key(provider);
-    final request = http.Request(method, Uri.parse('${provider.baseUrl}/$path'))
-      ..followRedirects = false;
+    final request = http.AbortableRequest(
+      method,
+      Uri.parse('${provider.baseUrl}/$path'),
+      abortTrigger: abort,
+    )..followRedirects = false;
     request.headers.addAll({
       'accept': 'application/json',
       if (key.isNotEmpty) 'authorization': 'Bearer $key',
@@ -143,21 +147,53 @@ final class Gateway {
     if (value is! Map<String, Object?> || value['model'] is! String) {
       fail(400, 'invalid_request');
     }
-    final requested = value['model'] as String;
+    final UpstreamChat chat;
+    try {
+      chat = await openChat(device.user, value);
+    } on GatewayFailure catch (failure) {
+      return failure.response;
+    }
+    return Response(
+      chat.status,
+      body: chat.stream,
+      headers: {'content-type': chat.contentType, 'cache-control': 'no-cache'},
+      context: {'shelf.io.buffer_output': false},
+    );
+  }
+
+  /// The provider that serves [model] for [user], or null.
+  Provider? providerFor(User user, String model) {
     final target = providers
-        .visible(device.user)
-        .where((p) => requested.startsWith(p.prefix))
+        .visible(user)
+        .where((p) => model.startsWith(p.prefix))
         .firstOrNull;
+    if (target == null) return null;
+    final name = model.substring(target.prefix.length);
+    if (target.models.isNotEmpty && !target.models.contains(name)) return null;
+    return target;
+  }
+
+  /// Sends a chat-completions [body] for [user] to the provider its `model`
+  /// names, as the HTTP route does: the model must be one the user may use
+  /// (404 `model_not_found`), shared models respect the daily limit (429
+  /// `quota_exceeded`), and usage is recorded when the returned stream ends.
+  /// Upstream failures throw [GatewayFailure]. Completing [abort] cancels
+  /// the request.
+  Future<UpstreamChat> openChat(
+    User user,
+    Map<String, Object?> body, {
+    Future<void>? abort,
+  }) async {
+    final requested = body['model'];
+    if (requested is! String) fail(400, 'invalid_request');
+    final target = providerFor(user, requested);
     if (target == null) fail(404, 'model_not_found');
     final model = requested.substring(target.prefix.length);
-    if (target.models.isNotEmpty && !target.models.contains(model)) {
-      fail(404, 'model_not_found');
-    }
-    final configuredLimit = device.user.permissions['dailyTokenLimit'] as int?;
+    final configuredLimit = user.permissions['dailyTokenLimit'] as int?;
     final limit = configuredLimit == -1 ? null : configuredLimit;
     if (!target.own &&
         limit != null &&
-        AccountStore(store).sharedToday(device.user) >= limit) {
+        AccountStore(store).sharedToday(user) >= limit) {
       fail(429, 'quota_exceeded');
     }
     final http.StreamedResponse response;
@@ -168,40 +204,47 @@ final class Gateway {
         target,
         'POST',
         'chat/completions',
-        body: jsonEncode({...value, 'model': model}),
+        body: jsonEncode({...body, 'model': model}),
         key: providerKey,
+        abort: abort,
       );
     } on ApiException {
       rethrow;
+    } on http.RequestAbortedException {
+      throw const GatewayFailure(499, 'cancelled', 'The request was stopped.');
     } on Object {
-      fail(502, 'upstream_unreachable');
+      throw const GatewayFailure(
+        502,
+        'upstream_unreachable',
+        'Cannot reach the model provider.',
+      );
     }
     // Upstream diagnostics may contain credentials. Do not relay error bodies.
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message = await _upstreamMessage(response, providerKey);
       final status = response.statusCode;
       if (status case 400 || 404 || 413 || 422) {
-        return error(400, 'upstream_rejected', message: message);
+        throw GatewayFailure(400, 'upstream_rejected', message);
       }
       if (status case 401 || 403) {
-        return error(
+        throw const GatewayFailure(
           502,
           'upstream_auth',
-          message: 'Upstream authentication failed.',
+          'Upstream authentication failed.',
         );
       }
       if (status == 429) {
-        return error(
+        throw GatewayFailure(
           429,
           'upstream_rate_limited',
-          message: 'Upstream rate limit reached.',
+          'Upstream rate limit reached.',
           headers: {'retry-after': ?response.headers['retry-after']},
         );
       }
-      return error(
+      throw GatewayFailure(
         502,
         'upstream_error',
-        message: 'Upstream returned HTTP $status.',
+        'Upstream returned HTTP $status.',
       );
     }
     final meter = _UsageMeter();
@@ -212,9 +255,9 @@ final class Gateway {
           yield chunk;
         }
       } finally {
-        if (store.userById(device.user.id) != null) {
+        if (store.userById(user.id) != null) {
           store.recordUsage(
-            device.user,
+            user,
             requested,
             inputTokens: meter.inputTokens,
             outputTokens: meter.outputTokens,
@@ -224,14 +267,11 @@ final class Gateway {
       }
     }
 
-    return Response(
+    return UpstreamChat(
       response.statusCode,
-      body: stream(),
-      headers: {
-        'content-type': response.headers['content-type'] ?? 'application/json',
-        'cache-control': 'no-cache',
-      },
-      context: {'shelf.io.buffer_output': false},
+      response.headers['content-type'] ?? 'application/json',
+      stream(),
+      shared: !target.own,
     );
   }
 
@@ -239,6 +279,42 @@ final class Gateway {
     _client.close();
     if (_injectedClient == null) _ownClient.close();
   }
+}
+
+/// An upstream chat response that passed the gateway's checks. Its [stream]
+/// records usage when it ends.
+final class UpstreamChat {
+  const UpstreamChat(
+    this.status,
+    this.contentType,
+    this.stream, {
+    required this.shared,
+  });
+  final int status;
+  final String contentType;
+  final Stream<List<int>> stream;
+  final bool shared;
+}
+
+/// The upstream refused or failed a request; [response] is the gateway's
+/// answer to its own clients.
+final class GatewayFailure implements Exception {
+  const GatewayFailure(
+    this.status,
+    this.code,
+    this.message, {
+    this.headers = const {},
+  });
+  final int status;
+  final String code;
+  final String message;
+  final Map<String, String> headers;
+
+  Response get response =>
+      error(status, code, message: message, headers: headers);
+
+  @override
+  String toString() => message;
 }
 
 const _maxUpstreamErrorBytes = 64 * 1024;

@@ -4160,6 +4160,168 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'提問、探索，或一起理清思緒。對話會同步到 {name}。'**
   String denWelcomeBody(String name);
+
+  /// No description provided for @denRunQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'排隊中，等 Den 先完成其他任務…'**
+  String get denRunQueued;
+
+  /// No description provided for @denRunWorking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在 Den 上處理…'**
+  String get denRunWorking;
+
+  /// No description provided for @denRunInList.
+  ///
+  /// In zh, this message translates to:
+  /// **'Den 正在回覆…'**
+  String get denRunInList;
+
+  /// No description provided for @denRunFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'Den 沒能完成這則回覆。請再試一次，或在 Den 設定裡關閉「在伺服器上回覆」。'**
+  String get denRunFailed;
+
+  /// No description provided for @denRunFinishedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{title}」的回覆好了'**
+  String denRunFinishedIn(String title);
+
+  /// No description provided for @denRunFailedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{title}」的回覆失敗了'**
+  String denRunFailedIn(String title);
+
+  /// No description provided for @denRunOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'開啟'**
+  String get denRunOpen;
+
+  /// No description provided for @denCloudTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在伺服器上回覆'**
+  String get denCloudTitle;
+
+  /// No description provided for @denCloudBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用這個 Den 的模型時，由伺服器產生回覆：離開 App 後仍會繼續，也能同時進行好幾個對話。伺服器上不能使用手機的工具，但可以使用 Den 的網頁工具和連接器。附有圖片的對話仍在這台裝置上回覆。'**
+  String get denCloudBody;
+
+  /// No description provided for @denCloudUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'這個 Den 不能自己回覆對話，或你的帳號沒有這個權限。'**
+  String get denCloudUnavailable;
+
+  /// No description provided for @denTasks.
+  ///
+  /// In zh, this message translates to:
+  /// **'任務'**
+  String get denTasks;
+
+  /// No description provided for @denTasksEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'還沒有任務。伺服器產生的回覆會列在這裡。'**
+  String get denTasksEmpty;
+
+  /// No description provided for @denTasksLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'無法載入任務。'**
+  String get denTasksLoadFailed;
+
+  /// No description provided for @denRunStatusQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'排隊中'**
+  String get denRunStatusQueued;
+
+  /// No description provided for @denRunStatusRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'執行中'**
+  String get denRunStatusRunning;
+
+  /// No description provided for @denRunStatusDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get denRunStatusDone;
+
+  /// No description provided for @denRunStatusError.
+  ///
+  /// In zh, this message translates to:
+  /// **'失敗'**
+  String get denRunStatusError;
+
+  /// No description provided for @denRunStatusStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止'**
+  String get denRunStatusStopped;
+
+  /// No description provided for @denRunUntitled.
+  ///
+  /// In zh, this message translates to:
+  /// **'未命名的對話'**
+  String get denRunUntitled;
+
+  /// No description provided for @denConnectors.
+  ///
+  /// In zh, this message translates to:
+  /// **'連接器'**
+  String get denConnectors;
+
+  /// No description provided for @denConnectorsHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'連接器（MCP 伺服器）讓 Den 的回覆能使用更多工具。請在 Den 網頁上新增連接器並登入。'**
+  String get denConnectorsHelp;
+
+  /// No description provided for @denConnectorsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'還沒有連接器。'**
+  String get denConnectorsEmpty;
+
+  /// No description provided for @denConnectorTools.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, =0{沒有工具} other{{count} 個工具}}'**
+  String denConnectorTools(int count);
+
+  /// No description provided for @denConnectorShared.
+  ///
+  /// In zh, this message translates to:
+  /// **'共用'**
+  String get denConnectorShared;
+
+  /// No description provided for @denConnectorOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停用'**
+  String get denConnectorOff;
+
+  /// No description provided for @denConnectorSignIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要在網頁上登入'**
+  String get denConnectorSignIn;
+
+  /// No description provided for @denConnectorUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'無法使用'**
+  String get denConnectorUnavailable;
 }
 
 class _AppLocalizationsDelegate

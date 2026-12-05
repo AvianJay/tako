@@ -25,6 +25,7 @@ final class DenInfo {
     required this.registration,
     required this.passwordLogin,
     required this.oauth,
+    this.features = const {},
   });
 
   factory DenInfo.fromJson(JsonMap json) => DenInfo(
@@ -39,6 +40,9 @@ final class DenInfo {
           if (asString(m['id']) case final id?)
             (id: id, name: asString(m['name']) ?? id),
     ],
+    features: {
+      for (final item in asList(json['features']) ?? const []) ?asString(item),
+    },
   );
 
   final String name;
@@ -49,6 +53,9 @@ final class DenInfo {
   final String registration;
   final bool passwordLogin;
   final List<({String id, String name})> oauth;
+
+  /// What the server offers, such as `runs` (it can answer chats itself).
+  final Set<String> features;
 }
 
 final class DenUser {
@@ -57,6 +64,7 @@ final class DenUser {
     required this.username,
     required this.displayName,
     required this.isAdmin,
+    this.permissions = const {},
   });
 
   factory DenUser.fromJson(JsonMap json) => DenUser(
@@ -64,12 +72,19 @@ final class DenUser {
     username: asString(json['username']) ?? '',
     displayName: asString(json['displayName']) ?? '',
     isAdmin: json['role'] == 'admin' || json['isAdmin'] == true,
+    permissions: asMap(json['permissions']) ?? const {},
   );
 
   final String id;
   final String username;
   final String displayName;
   final bool isAdmin;
+
+  /// Effective permissions; servers before cloud runs leave them out.
+  final JsonMap permissions;
+
+  /// May have the server answer chats. Absent means an older server.
+  bool get mayRunInCloud => permissions['cloudRuns'] != false;
 
   String get label => displayName.isEmpty ? username : displayName;
 
@@ -78,6 +93,7 @@ final class DenUser {
     'username': username,
     'displayName': displayName,
     'role': isAdmin ? 'admin' : 'user',
+    if (permissions.isNotEmpty) 'permissions': permissions,
   };
 }
 
@@ -227,6 +243,117 @@ final class DenEvent {
   const DenEvent(this.name, this.data);
   final String name;
   final JsonMap data;
+}
+
+/// The server answering a message of a synced conversation (a cloud run).
+final class DenRun {
+  const DenRun({
+    required this.id,
+    required this.conversationId,
+    required this.parentId,
+    required this.model,
+    required this.status,
+    this.title = '',
+    this.errorCode,
+    this.errorMessage,
+    this.activity,
+    this.activeTool,
+    this.leafId,
+    this.steps = 0,
+    this.toolCalls = 0,
+    this.createdAt,
+    this.finishedAt,
+  });
+
+  factory DenRun.fromJson(JsonMap json) {
+    final error = asMap(json['error']);
+    return DenRun(
+      id: asString(json['id']) ?? '',
+      conversationId: asString(json['conversationId']) ?? '',
+      parentId: asString(json['parentId']) ?? '',
+      model: asString(json['model']) ?? '',
+      status: asString(json['status']) ?? 'error',
+      title: asString(json['title']) ?? '',
+      errorCode: asString(error?['code']),
+      errorMessage: asString(error?['message']),
+      activity: asString(json['activity']),
+      activeTool: asString(json['activeTool']),
+      leafId: asString(json['leafId']),
+      steps: asInt(json['steps']) ?? 0,
+      toolCalls: asInt(json['toolCalls']) ?? 0,
+      createdAt: DateTime.tryParse(asString(json['createdAt']) ?? ''),
+      finishedAt: DateTime.tryParse(asString(json['finishedAt']) ?? ''),
+    );
+  }
+
+  final String id;
+  final String conversationId;
+  final String parentId;
+  final String model;
+
+  /// `queued`, `running`, `done`, `error` or `stopped`.
+  final String status;
+  final String title;
+  final String? errorCode;
+  final String? errorMessage;
+
+  /// `thinking`, `writing` or `tool` while running.
+  final String? activity;
+  final String? activeTool;
+  final String? leafId;
+  final int steps;
+  final int toolCalls;
+  final DateTime? createdAt;
+  final DateTime? finishedAt;
+
+  bool get active => status == 'queued' || status == 'running';
+}
+
+/// A remote MCP server the Den reaches for its runs.
+final class DenConnector {
+  const DenConnector({
+    required this.id,
+    required this.name,
+    required this.displayName,
+    required this.auth,
+    required this.enabled,
+    required this.ready,
+    required this.shared,
+    this.connected,
+    this.toolCount,
+    this.error,
+  });
+
+  factory DenConnector.fromJson(JsonMap json) {
+    final status = asMap(json['status']);
+    return DenConnector(
+      id: asString(json['id']) ?? '',
+      name: asString(json['name']) ?? '',
+      displayName: asString(json['displayName']) ?? '',
+      auth: asString(json['auth']) ?? 'none',
+      enabled: asBool(json['enabled']) ?? false,
+      ready: asBool(json['ready']) ?? false,
+      shared: json['source'] == 'admin',
+      connected: asBool(asMap(json['oauth'])?['connected']),
+      toolCount: asInt(status?['toolCount']),
+      error: status?['ok'] == false ? asString(status?['error']) : null,
+    );
+  }
+
+  final String id;
+  final String name;
+  final String displayName;
+
+  /// `none`, `bearer`, `headers` or `oauth`.
+  final String auth;
+  final bool enabled;
+  final bool ready;
+  final bool shared;
+
+  /// OAuth connectors: whether this account connected.
+  final bool? connected;
+  final int? toolCount;
+  final String? error;
 }
 
 /// Turns what a person types into a server address: adds a scheme (HTTP only
@@ -423,26 +550,87 @@ final class DenClient {
     );
   }
 
+  /// Asks the server to answer [parentId] of [conversationId]; both must
+  /// already be pushed.
+  Future<DenRun> startRun({
+    required String conversationId,
+    required String parentId,
+    String? model,
+    bool generateTitle = false,
+
+    /// False to answer without tools; the server's choice when null.
+    bool? tools,
+  }) async => DenRun.fromJson(
+    await _send('POST', 'v1/runs', {
+      'conversationId': conversationId,
+      'parentId': parentId,
+      'model': ?model,
+      if (generateTitle) 'generateTitle': true,
+      'tools': ?tools,
+    }),
+  );
+
+  Future<DenRun> stopRun(String id) async =>
+      DenRun.fromJson(await _send('POST', 'v1/runs/$id/stop', const {}));
+
+  Future<List<DenRun>> runs({bool active = false, int limit = 50}) async {
+    final json = await _send('GET', 'v1/runs', null, {
+      if (active) 'active': '1',
+      'limit': '$limit',
+    });
+    return [
+      for (final item in asList(json['runs']) ?? const [])
+        if (asMap(item) case final r?) DenRun.fromJson(r),
+    ];
+  }
+
+  /// A run's progress: `snapshot`, `delta`, `tool_call`, `tool_result`,
+  /// `message`, `run` and `end`.
+  Stream<DenEvent> runEvents(String id, {Future<void>? cancel}) =>
+      _stream('v1/runs/$id/events', cancel: cancel);
+
+  Future<List<DenConnector>> connectors() async {
+    final json = await _send('GET', 'v1/connectors');
+    return [
+      for (final item in asList(json['connectors']) ?? const [])
+        if (asMap(item) case final c?) DenConnector.fromJson(c),
+    ];
+  }
+
   /// Server-sent events until the connection ends or [cancel] completes.
-  Stream<DenEvent> events({Future<void>? cancel}) async* {
-    final request = http.Request('GET', url('v1/events'))
+  Stream<DenEvent> events({Future<void>? cancel}) =>
+      _stream('v1/events', cancel: cancel);
+
+  Stream<DenEvent> _stream(String path, {Future<void>? cancel}) async* {
+    final request = http.Request('GET', url(path))
       ..headers.addAll(_headers(json: false));
     final response = await _client.send(request).timeout(_timeout);
     if (response.statusCode != 200) {
       throw _error(response.statusCode, await response.stream.bytesToString());
     }
+    // Tells listeners the stream is open before any event arrives.
+    yield const DenEvent('open', {});
     final lines = response.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter());
     final controller = StreamController<String>();
     final subscription = lines.listen(
-      controller.add,
-      onError: controller.addError,
-      onDone: controller.close,
+      (line) {
+        if (!controller.isClosed) controller.add(line);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!controller.isClosed) controller.addError(error, stack);
+      },
+      onDone: () {
+        if (!controller.isClosed) unawaited(controller.close());
+      },
     );
     unawaited(
-      cancel?.then((_) => subscription.cancel()).then((_) {
-        if (!controller.isClosed) controller.close();
+      cancel?.then((_) {
+        // Ends the loop below at once: cancelling a connection that sends
+        // nothing may not finish until it does.
+        if (!controller.isClosed) unawaited(controller.close());
+        unawaited(subscription.cancel());
       }),
     );
     var name = 'message';

@@ -2172,6 +2172,101 @@ class AppLocalizationsZh extends AppLocalizations {
   String denWelcomeBody(String name) {
     return '提問、探索，或一起理清思緒。對話會同步到 $name。';
   }
+
+  @override
+  String get denRunQueued => '排隊中，等 Den 先完成其他任務…';
+
+  @override
+  String get denRunWorking => '正在 Den 上處理…';
+
+  @override
+  String get denRunInList => 'Den 正在回覆…';
+
+  @override
+  String get denRunFailed => 'Den 沒能完成這則回覆。請再試一次，或在 Den 設定裡關閉「在伺服器上回覆」。';
+
+  @override
+  String denRunFinishedIn(String title) {
+    return '「$title」的回覆好了';
+  }
+
+  @override
+  String denRunFailedIn(String title) {
+    return '「$title」的回覆失敗了';
+  }
+
+  @override
+  String get denRunOpen => '開啟';
+
+  @override
+  String get denCloudTitle => '在伺服器上回覆';
+
+  @override
+  String get denCloudBody =>
+      '使用這個 Den 的模型時，由伺服器產生回覆：離開 App 後仍會繼續，也能同時進行好幾個對話。伺服器上不能使用手機的工具，但可以使用 Den 的網頁工具和連接器。附有圖片的對話仍在這台裝置上回覆。';
+
+  @override
+  String get denCloudUnavailable => '這個 Den 不能自己回覆對話，或你的帳號沒有這個權限。';
+
+  @override
+  String get denTasks => '任務';
+
+  @override
+  String get denTasksEmpty => '還沒有任務。伺服器產生的回覆會列在這裡。';
+
+  @override
+  String get denTasksLoadFailed => '無法載入任務。';
+
+  @override
+  String get denRunStatusQueued => '排隊中';
+
+  @override
+  String get denRunStatusRunning => '執行中';
+
+  @override
+  String get denRunStatusDone => '完成';
+
+  @override
+  String get denRunStatusError => '失敗';
+
+  @override
+  String get denRunStatusStopped => '已停止';
+
+  @override
+  String get denRunUntitled => '未命名的對話';
+
+  @override
+  String get denConnectors => '連接器';
+
+  @override
+  String get denConnectorsHelp =>
+      '連接器（MCP 伺服器）讓 Den 的回覆能使用更多工具。請在 Den 網頁上新增連接器並登入。';
+
+  @override
+  String get denConnectorsEmpty => '還沒有連接器。';
+
+  @override
+  String denConnectorTools(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 個工具',
+      zero: '沒有工具',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get denConnectorShared => '共用';
+
+  @override
+  String get denConnectorOff => '已停用';
+
+  @override
+  String get denConnectorSignIn => '需要在網頁上登入';
+
+  @override
+  String get denConnectorUnavailable => '無法使用';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -4342,4 +4437,99 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String denWelcomeBody(String name) {
     return '提問、探索，或一起理清思緒。對話會同步到 $name。';
   }
+
+  @override
+  String get denRunQueued => '排隊中，等 Den 先完成其他任務…';
+
+  @override
+  String get denRunWorking => '正在 Den 上處理…';
+
+  @override
+  String get denRunInList => 'Den 正在回覆…';
+
+  @override
+  String get denRunFailed => 'Den 沒能完成這則回覆。請再試一次，或在 Den 設定裡關閉「在伺服器上回覆」。';
+
+  @override
+  String denRunFinishedIn(String title) {
+    return '「$title」的回覆好了';
+  }
+
+  @override
+  String denRunFailedIn(String title) {
+    return '「$title」的回覆失敗了';
+  }
+
+  @override
+  String get denRunOpen => '開啟';
+
+  @override
+  String get denCloudTitle => '在伺服器上回覆';
+
+  @override
+  String get denCloudBody =>
+      '使用這個 Den 的模型時，由伺服器產生回覆：離開 App 後仍會繼續，也能同時進行好幾個對話。伺服器上不能使用手機的工具，但可以使用 Den 的網頁工具和連接器。附有圖片的對話仍在這台裝置上回覆。';
+
+  @override
+  String get denCloudUnavailable => '這個 Den 不能自己回覆對話，或你的帳號沒有這個權限。';
+
+  @override
+  String get denTasks => '任務';
+
+  @override
+  String get denTasksEmpty => '還沒有任務。伺服器產生的回覆會列在這裡。';
+
+  @override
+  String get denTasksLoadFailed => '無法載入任務。';
+
+  @override
+  String get denRunStatusQueued => '排隊中';
+
+  @override
+  String get denRunStatusRunning => '執行中';
+
+  @override
+  String get denRunStatusDone => '完成';
+
+  @override
+  String get denRunStatusError => '失敗';
+
+  @override
+  String get denRunStatusStopped => '已停止';
+
+  @override
+  String get denRunUntitled => '未命名的對話';
+
+  @override
+  String get denConnectors => '連接器';
+
+  @override
+  String get denConnectorsHelp =>
+      '連接器（MCP 伺服器）讓 Den 的回覆能使用更多工具。請在 Den 網頁上新增連接器並登入。';
+
+  @override
+  String get denConnectorsEmpty => '還沒有連接器。';
+
+  @override
+  String denConnectorTools(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 個工具',
+      zero: '沒有工具',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get denConnectorShared => '共用';
+
+  @override
+  String get denConnectorOff => '已停用';
+
+  @override
+  String get denConnectorSignIn => '需要在網頁上登入';
+
+  @override
+  String get denConnectorUnavailable => '無法使用';
 }

@@ -21,15 +21,19 @@ import 'oauth.dart';
 import 'oauth_store.dart';
 import 'profile.dart';
 import 'providers.dart';
+import 'run_tools.dart';
+import 'runs.dart';
 import 'secrets.dart';
 import 'settings.dart';
 import 'config.dart';
+import 'connectors.dart';
 import 'events.dart';
 import 'gateway.dart';
 import 'store.dart';
 import 'web.dart';
+import 'web_tools.dart';
 
-const serverVersion = '0.2.0';
+const serverVersion = '0.3.0';
 
 /// The largest file body accepted at `PUT /v1/blobs/<sha256>`.
 const maxBlobBytes = 64 * 1024 * 1024;
@@ -42,6 +46,8 @@ final class DenServer {
     Gateway? gateway,
     Secrets? secrets,
     http.Client? oauthClient,
+    http.Client? webClient,
+    http.Client? mcpClient,
     HostResolver? resolver,
   }) : gateway = gateway ?? Gateway(config.upstreams, store) {
     final databaseFile =
@@ -54,7 +60,7 @@ final class DenServer {
                 p.dirname(databaseFile),
                 encodedKey: config.secretKey,
               ));
-    settings = Settings(store, config);
+    settings = Settings(store, config, secrets: this.secrets);
     accounts = AccountStore(store);
     grants = Grants(store);
     invites = Invites(store, this.secrets);
@@ -81,6 +87,51 @@ final class DenServer {
       blobDir,
     );
     profile = Profile(store, admin, oauth, oauthStore, events);
+    _webClient = webClient ?? http.Client();
+    _guardedWebClient =
+        webClient ?? NetworkGuard(resolver: resolver).client(() => false);
+    _ownsWebClients = webClient == null;
+    connectors = Connectors(
+      store,
+      settings,
+      this.secrets,
+      grants,
+      events,
+      resolver: resolver,
+      client: mcpClient,
+    );
+    runs = RunManager(
+      store: store,
+      gateway: this.gateway,
+      settings: settings,
+      events: events,
+      tools: _runTools,
+    )..recover();
+  }
+
+  late final http.Client _webClient;
+  late final http.Client _guardedWebClient;
+  late final bool _ownsWebClients;
+
+  /// The tools a run offers: the built-in web tools and the user's
+  /// connectors.
+  Future<RunToolset> _runTools(
+    User user, {
+    required bool enabled,
+    List<String>? connectorIds,
+  }) async {
+    if (!enabled) return const RunToolset();
+    final builtIn = await builtInTools(
+      settings,
+      ({required allowPrivate}) =>
+          WebTools(allowPrivate ? _webClient : _guardedWebClient),
+    );
+    final connected = await connectors.toolset(user, connectorIds);
+    return RunToolset(
+      tools: [...builtIn, ...connected.tools],
+      connectorIds: connected.connectorIds,
+      notes: connected.notes,
+    );
   }
 
   final DenConfig config;
@@ -99,6 +150,8 @@ final class DenServer {
   late final OAuth oauth;
   late final Admin admin;
   late final Profile profile;
+  late final RunManager runs;
+  late final Connectors connectors;
   String? get setupToken => auth.setupToken;
 
   Handler get handler =>
@@ -118,6 +171,13 @@ final class DenServer {
       return Response.ok('ok', headers: {'content-type': 'text/plain'});
     }
     if (method == 'GET' && path == 'v1/info') return _info();
+    if (method == 'GET' && path == 'v1/connectors/oauth/callback') {
+      auth.limiter.check('oauth:${auth.address(request)}', limit: 60);
+      return connectors.finishOAuth(request);
+    }
+    if (method == 'GET' && path == 'v1/connectors/oauth/client.json') {
+      return connectors.clientMetadata();
+    }
     if (method == 'POST') {
       switch (path) {
         case 'v1/setup':
@@ -160,6 +220,11 @@ final class DenServer {
     }
 
     if (device.user.disabled) return api.error(403, 'account_disabled');
+    if (path == 'v1/admin/connectors' ||
+        path.startsWith('v1/admin/connectors/')) {
+      if (!device.user.isAdmin) return api.error(403, 'forbidden');
+      return connectors.manage(request, parts.skip(3).toList(), device.user);
+    }
     if (path.startsWith('v1/admin/')) return admin.route(request, device.user);
     if (parts.length >= 4 &&
         parts.take(3).join('/') == 'v1/auth/device' &&
@@ -171,8 +236,12 @@ final class DenServer {
         parts.length == 5 ? parts[4] : null,
       );
     }
+    final connectorResponse = await connectors.route(request, device.user);
+    if (connectorResponse != null) return connectorResponse;
     final profileResponse = await profile.route(request, device.user);
     if (profileResponse != null) return profileResponse;
+    final runResponse = await runs.route(request, device.user);
+    if (runResponse != null) return runResponse;
 
     switch ((method, path)) {
       case ('GET', 'v1/me'):
@@ -214,6 +283,8 @@ final class DenServer {
         );
       case ('GET', 'v1/models'):
         return gateway.models(device.user);
+      case ('GET', 'v1/tools'):
+        return _json({'tools': builtInToolInfo(settings)});
       case ('POST', 'v1/chat/completions'):
         return gateway.chatCompletions(request, device);
       case ('GET', 'v1/usage'):
@@ -276,6 +347,10 @@ final class DenServer {
       'blobs',
       'device-login',
       'oauth',
+      if (settings.runs['enabled'] == true) 'runs',
+      'connectors',
+      if (settings.webTools['fetch'] == true) 'web_fetch',
+      if (settings.searchReady) 'web_search',
     ],
   });
 
@@ -456,7 +531,13 @@ final class DenServer {
   }
 
   Future<void> close() async {
+    await runs.close();
+    await connectors.close();
     await events.close();
+    if (_ownsWebClients) {
+      _webClient.close();
+      _guardedWebClient.close();
+    }
     gateway.close();
     oauth.close();
   }

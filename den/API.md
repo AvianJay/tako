@@ -15,6 +15,8 @@ app. Paths are relative to the server's address.
 - Secrets (provider API keys, OAuth client secrets) are write-only: responses
   carry `hasApiKey` / `hasClientSecret` instead. In a PATCH, an omitted secret
   keeps the old one and `""` clears it.
+- Secrets of connectors (tokens, header values, OAuth tokens) are write-only
+  too: responses carry `hasToken`, `headerNames` and `oauth.connected`.
 - Limits: 64 KB bodies for unauthenticated routes, 16 MB for sync, 32 MB for
   chat, 64 MB per blob.
 
@@ -44,6 +46,8 @@ app. Paths are relative to the server's address.
 {
   "useSharedProviders": true,   // may use the administrator's providers
   "ownProviders": true,         // may add their own providers
+  "ownConnectors": true,        // may add their own connectors (MCP servers)
+  "cloudRuns": true,            // may have the server answer chats (cloud runs)
   "dailyTokenLimit": null       // shared-provider input+output tokens per UTC day; null = unlimited
 }
 ```
@@ -89,14 +93,18 @@ separates provider and model; the model part may contain more slashes
 ```json
 {
   "name": "Tako Den",               // admin setting serverName
-  "version": "0.2.0",
+  "version": "0.3.0",
   "setupRequired": false,           // no users exist yet
   "registration": "closed" | "invite" | "open",
   "passwordLogin": true,
   "oauth": [{"id": "google", "type": "google", "name": "Google"}],   // enabled ones only
-  "features": ["sync", "gateway", "pairing", "events", "blobs", "device-login", "oauth"]
+  "features": ["sync", "gateway", "pairing", "events", "blobs", "device-login", "oauth",
+               "runs", "connectors", "web_fetch", "web_search"]
 }
 ```
+
+`runs` is listed while the administrator allows cloud runs; `web_fetch` and
+`web_search` while those built-in tools are on and (for search) configured.
 
 **First administrator.** If `TAKO_ADMIN_PASSWORD` is set and there are no
 users, the server creates the administrator at start-up (as today). Otherwise
@@ -240,6 +248,193 @@ the host is resolved at request time and such requests fail with 400
   - other statuses → 502 `upstream_error` naming the upstream status;
     connection failures → 502 `upstream_unreachable`.
 
+## Cloud runs
+
+A run is the server answering a message of a synced conversation: it calls
+the model through the gateway, runs tools (built-in web tools and the user's
+connectors), and writes each finished message back as sync records. It keeps
+going when the client disconnects, so a task started on a phone finishes with
+the phone locked, and several conversations can run at the same time. Needs
+permission `cloudRuns` and the admin setting `runs.enabled` (else 403
+`forbidden` / `runs_disabled`).
+
+**Run**:
+
+```json
+{
+  "id": "…",
+  "conversationId": "…",
+  "parentId": "…",                 // the message being answered
+  "model": "openai/gpt-5.5",       // a gateway model id
+  "status": "queued" | "running" | "done" | "error" | "stopped",
+  "error": {"code": "…", "message": "…"} | null,
+  "title": "…",                    // the conversation's title when it started
+  "tools": ["web_fetch", "github__search_issues"],   // offered to the model
+  "connectors": ["…"],             // connector ids whose tools were offered
+  "messageIds": ["…"],             // messages written so far, oldest first
+  "leafId": "…" | null,            // the last of them
+  "steps": 2,                      // model rounds so far
+  "toolCalls": 3,
+  "usage": {"inputTokens": 1200, "outputTokens": 340},
+  "activity": "thinking" | "writing" | "tool" | null,   // while running
+  "activeTool": "web_fetch" | null,
+  "createdAt": "…", "startedAt": "…" | null, "finishedAt": "…" | null, "updatedAt": "…"
+}
+```
+
+Error codes in `error.code`: `interrupted` (the server restarted), the
+gateway's codes (`model_not_found`, `quota_exceeded`, `upstream_rejected`,
+`upstream_auth`, `upstream_rate_limited`, `upstream_error`,
+`upstream_unreachable`), `conversation_deleted`, `empty_response`,
+`internal_error`.
+
+- `POST /v1/runs` `{conversationId, parentId?, model?, tools?, connectors?, generateTitle?}` → 202 Run.
+  - The conversation and `parentId` (default: the conversation's
+    `activeLeafId`) must already be on the server: push them through sync
+    first. 404 `not_found` otherwise.
+  - `model` defaults to the conversation's `model`; 404 `model_not_found`
+    when it is not a model the user may use.
+  - `tools: false` offers no tools. `connectors`: ids of connectors to offer
+    (default: every enabled connector the user may use and has connected);
+    `[]` offers only the built-in tools.
+  - `generateTitle: true` asks the model for a short title after the first
+    answer and writes it to the conversation.
+  - 409 `run_active` while that conversation already has a queued or running
+    run. Runs over `runs.maxPerUser` / `runs.maxTotal` wait as `queued` and
+    start in order.
+- `GET /v1/runs?active=1&conversationId=…&limit=50` → `{runs: [Run]}`, newest
+  first (`active=1`: only queued and running ones). Finished runs are kept for
+  30 days.
+- `GET /v1/runs/<id>` → Run.
+- `POST /v1/runs/<id>/stop` → Run. A running run stops after writing what it
+  has as a message with status `stopped`; a queued one ends at once.
+  Idempotent.
+- `GET /v1/runs/<id>/events` → server-sent events (a comment line every 25 s):
+  - `snapshot` `{run, partial}` first, where `partial` is the message being
+    written (`{id, role: "assistant", content: [blocks]}`) or null;
+  - `delta` `{messageId, text?, reasoning?}`: text to append;
+  - `tool_call` `{messageId, id, name, arguments}`: the model asked for a tool;
+  - `tool_result` `{messageId, toolCallId, name, isError, preview}`: it
+    finished (`preview`: its first 2000 characters);
+  - `message` `{message}`: a finished message, exactly as written to sync;
+  - `run` `{run}`: status, counters or activity changed;
+  - `end` `{run}` when the run has finished; then the stream closes.
+  A client that connects late gets the current state in `snapshot`.
+
+Messages written by a run are the app's own JSON: `providerId: "tako-den"`,
+`model` the gateway id, `status` `done`, `error` or `stopped`; assistant
+messages hold `reasoning`, `text` and `toolCall` blocks, and each tool round
+is a `tool` message with `toolResult` blocks whose parent is the assistant
+message. After each message the run moves the conversation's
+`activeLeafId` to it. Records carry `deviceId: "den"`, so every device pulls
+them, including the one that started the run.
+
+The model sees the conversation's `systemPrompt`, then a note that it runs on
+the server (no phone tools), the current time in the user's time zone and
+the connectors' instructions. History is the path from the parent to the
+root: user text (with the app's `contextEnvelope`), file text that the app
+extracted, assistant text and paired tool calls and results; images are
+replaced by a placeholder. When the path is longer than about 400,000
+characters, the oldest turns are left out. After `runs.maxSteps` rounds the
+model answers once more without tools.
+
+### Built-in tools
+
+- `web_fetch` `{url, offset?}`: an http(s) page as readable text (at most
+  20,000 characters from `offset`; HTML is reduced to its text, links kept as
+  URLs). Private addresses are refused unless `webTools.allowPrivateNetworks`.
+- `web_search` `{query}`: results from the search service the administrator
+  set (`title`, `url`, `snippet`).
+
+`GET /v1/tools` → `{tools: [{name, description, available}]}`: the built-in
+tools and whether they are available on this server.
+
+## Connectors (MCP)
+
+A connector is a remote [Model Context Protocol](https://modelcontextprotocol.io)
+server whose tools runs may use: the Streamable HTTP transport, protocol
+versions `2026-07-28` (stateless) and `2025-11-25`, `2025-06-18`,
+`2025-03-26` (with an `initialize` handshake and `Mcp-Session-Id`).
+
+**Connector**:
+
+```json
+{
+  "id": "…",
+  "name": "github",              // ^[a-z0-9][a-z0-9_-]{0,31}$; prefixes tool names
+  "displayName": "GitHub",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "auth": "none" | "bearer" | "headers" | "oauth",
+  "hasToken": false,             // bearer: a token is stored
+  "headerNames": [],             // headers: the names of the stored headers
+  "oauth": {                     // auth "oauth" only
+    "connected": true,           // this user has a token
+    "hasClientId": false,        // a client id was entered (else discovered or registered)
+    "scopes": "repo read:org" | null,
+    "expiresAt": "…" | null
+  } | null,
+  "enabled": true,
+  "disabledTools": ["delete_file"],   // never offered to the model
+  "source": "admin" | "user",
+  "access": {"allUsers": true, "userIds": []},   // shared connectors, admins only
+  "ready": true,                 // enabled, and connected if it needs OAuth
+  "status": {                    // the last check (test, tool list or call)
+    "ok": true, "checkedAt": "…", "error": null,
+    "serverName": "github-mcp", "protocol": "2025-11-25", "toolCount": 41
+  } | null,
+  "createdAt": "…", "updatedAt": "…"
+}
+```
+
+**ConnectorInput** (create and partial update):
+`{name, displayName?, url, auth?, token?, headers?: {Name: "value"}, oauthClientId?, oauthClientSecret?, oauthScopes?, enabled?, disabledTools?}`.
+`url` is http(s) without credentials or fragment. `headers` replaces the whole
+set (`{}` clears it); header names are letters, digits and `-`, and may not be
+`Host`, `Content-Length`, `Content-Type`, `Accept` or any `Mcp-*` header.
+
+Model tool names are `<connector name>__<tool name>`, with characters other
+than letters, digits, `_` and `-` replaced by `_` and cut to 64 characters
+(with a short hash when cut or when two names collide).
+
+- `GET /v1/connectors` → `{connectors: [Connector]}`: the shared connectors the
+  user may use (their `access`), then their own (permission `ownConnectors`).
+- `GET /v1/connectors/<id>/tools?refresh=1` →
+  `{tools: [{name, title, description, inputSchema, readOnly, enabled, modelName}]}`
+  (cached for 5 minutes; `refresh=1` asks the server again). 409
+  `oauth_required` when the user must connect first; 502 `connector_failed`
+  with the reason as message when the server cannot be reached.
+- `POST /v1/connectors/<id>/call` `{name, arguments}` →
+  `{content: [MCP content], structuredContent?, isError, text}`: calls a tool
+  for a client that runs its own agent (the app); `text` is the result as the
+  model sees it. 404 for disabled tools.
+- `POST /v1/connectors/<id>/oauth/start` `{return?}` → `{url}` and a cookie
+  binding the flow to this browser; the browser navigates to `url`. The
+  server discovers the authorization server (RFC 9728 protected resource
+  metadata, then RFC 8414 or OpenID Connect discovery), requires PKCE S256 and
+  sends the `resource` parameter. Client identity, in order: the
+  connector's `oauthClientId`; a client ID metadata document at
+  `<publicUrl>/v1/connectors/oauth/client.json` when the authorization server
+  supports them and the public URL is https; dynamic client registration.
+  400 `oauth_unsupported` when none works or the server does not use OAuth.
+- `GET /v1/connectors/oauth/callback?code=…&state=…` (from the authorization
+  server) → 302 to the `return` path (default `/settings`) with
+  `?connector=<id>&connected=1`, or `&connectorError=<code>`.
+- `GET /v1/connectors/oauth/client.json` (public): the client ID metadata
+  document.
+- `DELETE /v1/connectors/<id>/oauth` → `{ok: true}`: forgets this user's
+  token.
+
+The user's own connectors (permission `ownConnectors`, else 403 `forbidden`):
+
+- `GET /v1/me/connectors` → `{connectors: [Connector]}`.
+- `POST /v1/me/connectors` ConnectorInput → Connector. 409 `name_taken`.
+- `PATCH /v1/me/connectors/<id>`, `DELETE /v1/me/connectors/<id>`.
+- `POST /v1/me/connectors/<id>/test` → `{ok: true, serverName, protocol, tools: n}`
+  or `{ok: false, error, oauthRequired?}`.
+
+Like their providers, users' own connectors may not reach private addresses
+unless `userProvidersAllowPrivateNetworks` is on.
+
 ## Synchronisation
 
 Records are opaque JSON objects in collections `conversations`, `messages`,
@@ -263,6 +458,9 @@ the app's own JSON. Every change gets the user's next sequence number.
 - `sync` `{seq, deviceId}`: pull.
 - `models` `{}`: the model list changed for this user (providers or permissions); refetch `/v1/models`.
 - `account` `{}`: the user's role, permissions or profile changed; refetch `/v1/me`.
+- `run` `{run: Run}`: a run was created, started, wrote a message or ended.
+  Clients keep a list of active runs from these and `GET /v1/runs?active=1`.
+- `connectors` `{}`: the connectors this user may use changed; refetch `/v1/connectors`.
 
 ## Administration (role `admin`; others get 403 `forbidden`)
 
@@ -278,12 +476,29 @@ the app's own JSON. Every change gets the user's next sequence number.
   "registration": "closed" | "invite" | "open",
   "passwordLogin": true,
   "defaultPermissions": Permissions,
-  "userProvidersAllowPrivateNetworks": false
+  "userProvidersAllowPrivateNetworks": false,   // also users' own connectors
+  "runs": {
+    "enabled": true,        // cloud runs on this server
+    "maxPerUser": 3,        // runs of one user at the same time (1–20); more wait in a queue
+    "maxTotal": 10,         // runs of everyone at the same time (1–100)
+    "maxSteps": 24          // model rounds per run (1–100)
+  },
+  "webTools": {
+    "fetch": true,                  // the web_fetch tool
+    "allowPrivateNetworks": false   // web_fetch may reach private addresses
+  },
+  "search": {                       // the web_search tool
+    "kind": "none" | "searxng" | "tavily" | "brave" | "serper" | "ddgs",
+    "baseUrl": "",                  // required for searxng and ddgs
+    "resultCount": 5,               // 1–10
+    "hasApiKey": false              // PATCH with "apiKey" (write-only; "" clears)
+  }
 }
 ```
 
-`PATCH /v1/admin/settings` (partial) → the same shape. A change that affects
-models or permissions sends `models` / `account` events to the users concerned.
+`PATCH /v1/admin/settings` (partial) → the same shape. `runs`, `webTools` and
+`search` merge field by field. A change that affects models or permissions
+sends `models` / `account` events to the users concerned.
 
 **Users**
 
@@ -304,6 +519,17 @@ models or permissions sends `models` / `account` events to the users concerned.
 - `POST /v1/admin/providers` `{name, displayName?, baseUrl, apiKey?, models?, enabled?, access?}` → Provider. 409 `name_taken`.
 - `PATCH /v1/admin/providers/<id>`, `DELETE /v1/admin/providers/<id>`; 400 `read_only` for config providers.
 - `POST /v1/admin/providers/<id>/test` → like the user version.
+
+**Shared connectors**
+
+- `GET /v1/admin/connectors` → `{connectors: [Connector]}` (every shared one, with `access`).
+- `POST /v1/admin/connectors` (ConnectorInput plus `access`) → Connector. 409 `name_taken`.
+- `PATCH /v1/admin/connectors/<id>`, `DELETE /v1/admin/connectors/<id>`.
+- `POST /v1/admin/connectors/<id>/test` → like the user version.
+
+Shared connectors may reach private addresses (the administrator chose them).
+With `auth: "oauth"` every user connects their own account; with `bearer` or
+`headers` everyone uses the administrator's credentials.
 
 **OAuth providers**
 

@@ -1,6 +1,6 @@
 // The frame around every signed-in page: the navigation column and a
 // scrolling content area.
-import { api, busy, fill, h, mark, navigate, routeLink, session, t } from './core.js';
+import { api, busy, fill, h, mark, navigate, routeLink, session, setTaskCount, t } from './core.js';
 
 /** The navigation column. [middle] fills its scrolling part (the chat list
  *  on the chat page); [onNewChat] adds the new-chat button. */
@@ -14,17 +14,21 @@ export function sidebar(user, middle, onNewChat) {
     navigate('/login', { replace: true });
   }));
   const here = location.pathname.replace(/\/+$/, '') || '/';
-  const link = (href, label) => {
-    const a = routeLink(href, label);
+  const link = (href, label, ...extra) => {
+    const a = routeLink(href, label, ...extra);
     if (here === href) a.setAttribute('aria-current', 'page');
     return a;
   };
+  const cloud = (session.info?.features || []).includes('runs') && user.permissions?.cloudRuns !== false;
+  // Pages that follow live events keep the count current; the others show
+  // it as it was when they opened.
+  if (cloud) api('/v1/runs?active=1').then(({ runs }) => setTaskCount(runs.length), () => {});
   return h('aside', { class: 'side' },
     h('header', { class: 'side-head' }, routeLink('/', mark(), h('span', { class: 'server-name' }, session.info?.name || t('appName'))),
       onNewChat ? h('button', { class: 'icon', title: t('newChat'), 'aria-label': t('newChat'), onclick: onNewChat }, '+') : null),
     middle || h('div', { class: 'conv-list' }),
     h('footer', { class: 'side-foot' },
-      h('nav', { class: 'side-nav' }, link('/', t('chats')), link('/settings', t('settings')), user.role === 'admin' ? link('/admin', t('admin')) : null),
+      h('nav', { class: 'side-nav' }, link('/', t('chats')), cloud ? link('/tasks', t('tasks'), h('span', { class: 'task-count', hidden: true })) : null, link('/settings', t('settings')), user.role === 'admin' ? link('/admin', t('admin')) : null),
       h('div', { class: 'who' }, h('span', { class: 'avatar' }, (user.displayName || user.username).slice(0, 1).toUpperCase()),
         h('span', { class: 'who-name' }, user.displayName || user.username), signOut)));
 }

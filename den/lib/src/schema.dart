@@ -60,13 +60,14 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 2) throw StateError('Database is newer than this server.');
-  if (version == 2) return;
+  if (version > 3) throw StateError('Database is newer than this server.');
+  if (version == 3) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
-    db.execute(schemaV2);
-    db.execute('PRAGMA user_version = 2');
+    if (version < 2) db.execute(schemaV2);
+    db.execute(schemaV3);
+    db.execute('PRAGMA user_version = 3');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -102,5 +103,33 @@ const schemaV2 = '''
   CREATE TABLE grants (
     hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
     data TEXT NOT NULL, expires_at INTEGER NOT NULL
+  ) STRICT;
+''';
+
+/// Cloud runs and connectors (MCP servers).
+const schemaV3 = '''
+  CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX runs_user ON runs (user_id, created_at);
+  CREATE INDEX runs_status ON runs (status);
+  CREATE TABLE connectors (
+    id TEXT PRIMARY KEY, owner_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, data TEXT NOT NULL, secret TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX connectors_name ON connectors(coalesce(owner_id, ''), name);
+  CREATE TABLE connector_tokens (
+    connector_id TEXT NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    secret TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (connector_id, user_id)
   ) STRICT;
 ''';

@@ -5,6 +5,7 @@ import { adminPage } from './js/admin.js';
 import { linkPage, loginPage, oauthPage, registerPage, setupPage } from './js/auth.js';
 import { chatPage } from './js/chat.js';
 import { settingsPage } from './js/settings.js';
+import { tasksPage } from './js/tasks.js';
 
 route('/', chatPage);
 route('/login', loginPage);
@@ -13,6 +14,7 @@ route('/setup', setupPage);
 route('/oauth', oauthPage);
 route('/link', linkPage);
 route('/settings', settingsPage);
+route('/tasks', tasksPage);
 route('/admin', adminPage);
 
 session.info = await api('/v1/info').catch(() => null);

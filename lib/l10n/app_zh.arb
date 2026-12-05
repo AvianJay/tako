@@ -945,5 +945,53 @@
         "type": "String"
       }
     }
-  }
+  },
+  "denRunQueued": "排隊中，等 Den 先完成其他任務…",
+  "denRunWorking": "正在 Den 上處理…",
+  "denRunInList": "Den 正在回覆…",
+  "denRunFailed": "Den 沒能完成這則回覆。請再試一次，或在 Den 設定裡關閉「在伺服器上回覆」。",
+  "denRunFinishedIn": "「{title}」的回覆好了",
+  "@denRunFinishedIn": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "denRunFailedIn": "「{title}」的回覆失敗了",
+  "@denRunFailedIn": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "denRunOpen": "開啟",
+  "denCloudTitle": "在伺服器上回覆",
+  "denCloudBody": "使用這個 Den 的模型時，由伺服器產生回覆：離開 App 後仍會繼續，也能同時進行好幾個對話。伺服器上不能使用手機的工具，但可以使用 Den 的網頁工具和連接器。附有圖片的對話仍在這台裝置上回覆。",
+  "denCloudUnavailable": "這個 Den 不能自己回覆對話，或你的帳號沒有這個權限。",
+  "denTasks": "任務",
+  "denTasksEmpty": "還沒有任務。伺服器產生的回覆會列在這裡。",
+  "denTasksLoadFailed": "無法載入任務。",
+  "denRunStatusQueued": "排隊中",
+  "denRunStatusRunning": "執行中",
+  "denRunStatusDone": "完成",
+  "denRunStatusError": "失敗",
+  "denRunStatusStopped": "已停止",
+  "denRunUntitled": "未命名的對話",
+  "denConnectors": "連接器",
+  "denConnectorsHelp": "連接器（MCP 伺服器）讓 Den 的回覆能使用更多工具。請在 Den 網頁上新增連接器並登入。",
+  "denConnectorsEmpty": "還沒有連接器。",
+  "denConnectorTools": "{count, plural, =0{沒有工具} other{{count} 個工具}}",
+  "@denConnectorTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "denConnectorShared": "共用",
+  "denConnectorOff": "已停用",
+  "denConnectorSignIn": "需要在網頁上登入",
+  "denConnectorUnavailable": "無法使用"
 }

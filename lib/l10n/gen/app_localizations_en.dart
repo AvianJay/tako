@@ -2294,4 +2294,103 @@ class AppLocalizationsEn extends AppLocalizations {
   String denWelcomeBody(String name) {
     return 'Ask, explore, or work something out. Your conversations sync with $name.';
   }
+
+  @override
+  String get denRunQueued => 'Waiting for the Den to finish other tasks…';
+
+  @override
+  String get denRunWorking => 'Working on the Den…';
+
+  @override
+  String get denRunInList => 'Answering on the Den…';
+
+  @override
+  String get denRunFailed =>
+      'The Den could not finish this reply. Try again, or turn off answering on the server in the Den settings.';
+
+  @override
+  String denRunFinishedIn(String title) {
+    return 'Reply ready in “$title”';
+  }
+
+  @override
+  String denRunFailedIn(String title) {
+    return 'The reply in “$title” failed';
+  }
+
+  @override
+  String get denRunOpen => 'Open';
+
+  @override
+  String get denCloudTitle => 'Answer on the server';
+
+  @override
+  String get denCloudBody =>
+      'Chats with this Den\'s models are answered by the server: replies keep going after you leave the app, and several chats can run at once. The phone\'s tools are not available there; the Den\'s web tools and connectors are. Chats with images still answer on this device.';
+
+  @override
+  String get denCloudUnavailable =>
+      'This Den cannot answer chats itself, or your account may not ask it to.';
+
+  @override
+  String get denTasks => 'Tasks';
+
+  @override
+  String get denTasksEmpty =>
+      'No tasks yet. Replies the server writes show up here.';
+
+  @override
+  String get denTasksLoadFailed => 'Could not load the tasks.';
+
+  @override
+  String get denRunStatusQueued => 'Queued';
+
+  @override
+  String get denRunStatusRunning => 'Running';
+
+  @override
+  String get denRunStatusDone => 'Done';
+
+  @override
+  String get denRunStatusError => 'Failed';
+
+  @override
+  String get denRunStatusStopped => 'Stopped';
+
+  @override
+  String get denRunUntitled => 'Untitled chat';
+
+  @override
+  String get denConnectors => 'Connectors';
+
+  @override
+  String get denConnectorsHelp =>
+      'Connectors (MCP servers) give the Den\'s replies more tools. Add them and sign in to them on the Den\'s web page.';
+
+  @override
+  String get denConnectorsEmpty => 'No connectors yet.';
+
+  @override
+  String denConnectorTools(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools',
+      one: '1 tool',
+      zero: 'No tools',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get denConnectorShared => 'Shared';
+
+  @override
+  String get denConnectorOff => 'Off';
+
+  @override
+  String get denConnectorSignIn => 'Sign in on the web';
+
+  @override
+  String get denConnectorUnavailable => 'Unavailable';
 }

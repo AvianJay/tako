@@ -3,13 +3,15 @@
 import { api, busy, confirmDialog, copyText, dialog, field, fill, h, navigate, number, requireUser, routeLink, session, t, time, toast, toggle } from './core.js';
 import { badge, page, section, table } from './layout.js';
 import { providerList } from './providers.js';
+import { connectorList, connectorReturn } from './connectors.js';
 
-const tabs = ['server', 'users', 'providers', 'oauth', 'invites', 'usage'];
+const tabs = ['server', 'users', 'providers', 'connectors', 'cloud', 'oauth', 'invites', 'usage'];
 
 export async function adminPage({ params, root }) {
   const user = await requireUser();
   if (!user) return;
   if (user.role !== 'admin') return navigate('/', { replace: true });
+  connectorReturn(params);
   const tab = tabs.includes(params.get('tab')) ? params.get('tab') : 'server';
   const nav = h('nav', { class: 'tabs', role: 'tablist' }, tabs.map((name) => {
     const a = routeLink(`/admin?tab=${name}`, t(`tab_${name}`));
@@ -20,7 +22,7 @@ export async function adminPage({ params, root }) {
   const body = h('div', { class: 'tab-body' }, h('p', { class: 'muted' }, t('loading')));
   page(root, user, t('admin'), nav, body);
   const settings = await api('/v1/admin/settings');
-  const content = await { server, users, providers, oauth, invites, usage }[tab](settings, user);
+  const content = await { server, users, providers, connectors, cloud, oauth, invites, usage }[tab](settings, user);
   fill(body, ...[content].flat());
 }
 
@@ -83,6 +85,8 @@ function permissionFields(p, { overrides }) {
   };
   const shared = choice(t('useShared'), p.useSharedProviders);
   const own = choice(t('ownProviders'), p.ownProviders);
+  const ownConnectors = choice(t('permOwnConnectors'), p.ownConnectors);
+  const cloudRuns = choice(t('permCloudRuns'), p.cloudRuns);
   const mode = h('select',
     overrides ? h('option', { value: 'inherit' }, t('inherit')) : null,
     h('option', { value: 'none' }, t('unlimited')),
@@ -95,11 +99,13 @@ function permissionFields(p, { overrides }) {
     if (!amount.hidden) amount.focus();
   });
   return {
-    el: h('div', { class: 'perm-fields' }, shared.el, own.el,
+    el: h('div', { class: 'perm-fields' }, shared.el, own.el, ownConnectors.el, cloudRuns.el,
       field(t('dailyLimit'), h('div', { class: 'inline' }, mode, amount), t('dailyLimitHelp'))),
     value: () => ({
       useSharedProviders: shared.value(),
       ownProviders: own.value(),
+      ownConnectors: ownConnectors.value(),
+      cloudRuns: cloudRuns.value(),
       dailyTokenLimit: mode.value === 'limit' ? Math.max(0, Number(amount.value) || 0) : mode.value === 'none' && overrides ? -1 : null,
     }),
   };
@@ -213,6 +219,67 @@ const oauthName = (id) => session.info?.oauth?.find((o) => o.id === id)?.name ||
 async function providers() {
   const { users: list } = await api('/v1/admin/users');
   return section(t('sharedProviders'), t('sharedProvidersHelp'), providerList('/v1/admin/providers', { admin: true, users: list }));
+}
+
+// --- Connectors ------------------------------------------------------------
+
+async function connectors() {
+  const { users: list } = await api('/v1/admin/users');
+  return section(t('sharedConnectors'), t('sharedConnectorsHelp'), connectorList('/v1/admin/connectors', { admin: true, users: list }));
+}
+
+// --- Cloud tasks and web tools ---------------------------------------------
+
+function cloud(s) {
+  const runs = s.runs || {};
+  const web = s.webTools || {};
+  const search = s.search || {};
+  const enabled = toggle(t('runsEnabled'), runs.enabled !== false, t('cloudRunsHelp'));
+  const number = (value, min, max) => h('input', { type: 'number', min, max, step: 1, value: String(value), required: true });
+  const perUser = number(runs.maxPerUser ?? 3, 1, 20);
+  const total = number(runs.maxTotal ?? 10, 1, 100);
+  const steps = number(runs.maxSteps ?? 24, 1, 100);
+  const fetchTool = toggle(t('webFetchToggle'), web.fetch !== false);
+  const privateFetch = toggle(t('webFetchPrivate'), !!web.allowPrivateNetworks, t('webFetchPrivateHelp'));
+  const kind = h('select', ['none', 'searxng', 'tavily', 'brave', 'serper', 'ddgs'].map((k) => h('option', { value: k }, t(`search_${k}`))));
+  kind.value = search.kind || 'none';
+  const baseUrl = h('input', { type: 'url', value: search.baseUrl || '', placeholder: 'https://searx.example.com' });
+  const apiKey = h('input', { type: 'password', autocomplete: 'new-password', placeholder: search.hasApiKey ? t('apiKeyKeep') : '' });
+  const count = number(search.resultCount ?? 5, 1, 10);
+  const urlField = field(t('searchBaseUrl'), baseUrl);
+  const keyField = field(t('searchApiKey'), apiKey);
+  const searchRest = h('div', { class: 'stack' }, urlField, keyField, field(t('resultCount'), count));
+  const sync = () => {
+    searchRest.hidden = kind.value === 'none';
+    urlField.hidden = !['searxng', 'ddgs'].includes(kind.value);
+    keyField.hidden = kind.value === 'searxng';
+  };
+  kind.addEventListener('change', sync);
+  sync();
+  const save = h('button', { type: 'submit' }, t('save'));
+  const form = h('form', { class: 'form' },
+    section(t('cloudRuns'), null, enabled.el,
+      h('div', { class: 'grid3' }, field(t('maxPerUser'), perUser), field(t('maxTotal'), total), field(t('maxSteps'), steps))),
+    section(t('webToolsTitle'), null, fetchTool.el, privateFetch.el,
+      field(t('searchService'), kind), searchRest),
+    h('div', { class: 'actions start' }, save));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy(save, async () => {
+      const body = {
+        runs: { enabled: enabled.input.checked, maxPerUser: Number(perUser.value), maxTotal: Number(total.value), maxSteps: Number(steps.value) },
+        webTools: { fetch: fetchTool.input.checked, allowPrivateNetworks: privateFetch.input.checked },
+        search: { kind: kind.value, baseUrl: baseUrl.value.trim(), resultCount: Number(count.value) },
+      };
+      if (apiKey.value) body.search.apiKey = apiKey.value;
+      Object.assign(s, await api('/v1/admin/settings', { method: 'PATCH', body }));
+      apiKey.value = '';
+      apiKey.placeholder = s.search?.hasApiKey ? t('apiKeyKeep') : '';
+      session.info = await api('/v1/info').catch(() => session.info);
+      toast(t('saved'));
+    });
+  });
+  return form;
 }
 
 // --- OAuth -----------------------------------------------------------------

@@ -124,6 +124,9 @@ final class SyncEngine {
     this.onModelsChanged,
     this.onAccountChanged,
     this.onSignedOut,
+    this.onRun,
+    this.onConnectorsChanged,
+    this.onConnected,
   });
 
   final DenClient client;
@@ -136,6 +139,13 @@ final class SyncEngine {
 
   /// The token stopped working (revoked from the web, account disabled).
   final void Function()? onSignedOut;
+
+  /// A cloud run started, progressed or ended.
+  final void Function(DenRun run)? onRun;
+  final void Function()? onConnectorsChanged;
+
+  /// The event stream (re)connected: events may have been missed.
+  final void Function()? onConnected;
 
   SyncStatus status = const SyncStatus();
   Future<void>? _running;
@@ -279,7 +289,10 @@ final class SyncEngine {
     while (!stop.isCompleted && !_disposed) {
       try {
         await for (final event in client.events(cancel: stop.future)) {
-          if (!status.live) _set(status.copyWith(live: true));
+          if (!status.live) {
+            _set(status.copyWith(live: true));
+            onConnected?.call();
+          }
           backoff = const Duration(seconds: 2);
           switch (event.name) {
             case 'sync' when event.data['deviceId'] != deviceId:
@@ -288,6 +301,12 @@ final class SyncEngine {
               onModelsChanged?.call();
             case 'account':
               onAccountChanged?.call();
+            case 'run':
+              if (asMap(event.data['run']) case final run?) {
+                onRun?.call(DenRun.fromJson(run));
+              }
+            case 'connectors':
+              onConnectorsChanged?.call();
           }
         }
       } on DenException catch (e) {

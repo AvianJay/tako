@@ -945,5 +945,53 @@
         "type": "String"
       }
     }
-  }
+  },
+  "denRunQueued": "Waiting for the Den to finish other tasks…",
+  "denRunWorking": "Working on the Den…",
+  "denRunInList": "Answering on the Den…",
+  "denRunFailed": "The Den could not finish this reply. Try again, or turn off answering on the server in the Den settings.",
+  "denRunFinishedIn": "Reply ready in “{title}”",
+  "@denRunFinishedIn": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "denRunFailedIn": "The reply in “{title}” failed",
+  "@denRunFailedIn": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "denRunOpen": "Open",
+  "denCloudTitle": "Answer on the server",
+  "denCloudBody": "Chats with this Den's models are answered by the server: replies keep going after you leave the app, and several chats can run at once. The phone's tools are not available there; the Den's web tools and connectors are. Chats with images still answer on this device.",
+  "denCloudUnavailable": "This Den cannot answer chats itself, or your account may not ask it to.",
+  "denTasks": "Tasks",
+  "denTasksEmpty": "No tasks yet. Replies the server writes show up here.",
+  "denTasksLoadFailed": "Could not load the tasks.",
+  "denRunStatusQueued": "Queued",
+  "denRunStatusRunning": "Running",
+  "denRunStatusDone": "Done",
+  "denRunStatusError": "Failed",
+  "denRunStatusStopped": "Stopped",
+  "denRunUntitled": "Untitled chat",
+  "denConnectors": "Connectors",
+  "denConnectorsHelp": "Connectors (MCP servers) give the Den's replies more tools. Add them and sign in to them on the Den's web page.",
+  "denConnectorsEmpty": "No connectors yet.",
+  "denConnectorTools": "{count, plural, =0{No tools} one{1 tool} other{{count} tools}}",
+  "@denConnectorTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "denConnectorShared": "Shared",
+  "denConnectorOff": "Off",
+  "denConnectorSignIn": "Sign in on the web",
+  "denConnectorUnavailable": "Unavailable"
 }

@@ -16,6 +16,8 @@ final class Harness {
     bool admin = true,
     http.Client? upstream,
     http.Client? oauth,
+    http.Client? web,
+    http.Client? mcp,
     HostResolver? resolver,
     Store? database,
   }) {
@@ -32,6 +34,8 @@ final class Harness {
       blobDir: '${temp.path}/blobs',
       resolver: resolver ?? (_) async => [InternetAddress('8.8.8.8')],
       oauthClient: oauth,
+      webClient: web,
+      mcpClient: mcp,
       gateway: Gateway(
         config.upstreams,
         store,

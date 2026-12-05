@@ -15,8 +15,17 @@ Optional: Tako works fully without it.
   Ollama on your own computer…) and decides who may use them, with an
   optional daily token limit per user. Users can also add their own
   providers, which only they see. Phones never receive a provider's API key.
+- **Cloud tasks.** The server can answer chats itself: a reply keeps going
+  when the phone locks or the browser closes, several chats run at once, and
+  the app and web page follow each one live and can stop it. A queue with
+  limits per person and in total keeps the server from being overrun.
+- **Tools on the server.** Replies the server writes can read web pages,
+  search the web (SearXNG, Tavily, Brave, Serper or a DDGS server), and use
+  connectors: remote MCP servers, added by the administrator for everyone or
+  by each person for themselves, with a token, custom headers or OAuth.
 - **Web app.** Chat from a browser, with the same chats as your phone;
-  manage your devices, your providers and, as administrator, the server.
+  follow cloud tasks; manage your devices, providers, connectors and, as
+  administrator, the server.
 
 All state is one SQLite file and a secret key under `data/`.
 
@@ -71,6 +80,13 @@ After signing in, the app uploads what is already on the phone, then keeps it
 in sync; the Den's models appear as a provider named after the server.
 Signing out keeps the chats on the phone.
 
+Chats with the Den's models are answered by the server (turn this off under
+**Settings → Tako Den → Answer on the server**). The phone's own tools
+(screen, apps, files, memory) only work in replies written on the phone.
+Incognito chats, automations and messages with images for a model that reads
+them still answer on the phone, since the server does not have them. The
+same page lists recent tasks and your connectors.
+
 Other apps can use the model gateway too: create an API key on the web page
 and use `http://<server>:8787/v1` as an OpenAI-compatible base URL.
 
@@ -97,10 +113,18 @@ Everything is on the web page under **Admin**:
   defaults for new users, and whether users' own providers may reach
   addresses on your network.
 - **Users:** add, disable or delete people; make administrators; reset
-  passwords; override a user's permissions: shared models, own providers and
-  the daily token limit.
+  passwords; override a user's permissions: shared models, own providers,
+  own connectors, cloud tasks and the daily token limit.
 - **Model providers:** shared providers, with an allowlist of models (empty
   offers everything the upstream lists) and who may use them.
+- **Connectors:** shared MCP servers (Streamable HTTP, current and earlier
+  protocol versions) and who may use them. With OAuth, each person connects
+  their own account; the server finds the authorization server, and
+  registers itself when it has no client id (with a client metadata document
+  when the public URL is HTTPS). Tools can be turned off one by one.
+- **Cloud tasks:** whether the server answers chats, how many run at once
+  per person and in total, the model rounds per task, reading web pages and
+  the search service for `web_search`.
 - **Sign-in methods:** add Google, Discord, GitHub or OpenID Connect. Each
   shows the redirect URI to paste into the provider's OAuth settings; OAuth
   needs the public URL. Accounts are matched by the provider's account id,
@@ -145,7 +169,7 @@ secrets: keep `data/secret.key` (or `TAKO_SECRET_KEY`) with it.
 
 [API.md](API.md) describes every route: sign-in (password, device sign-in,
 pairing, OAuth), the account, providers, the OpenAI-compatible gateway, sync,
-live events and administration.
+cloud runs, built-in tools, connectors, live events and administration.
 
 ## Security
 
@@ -155,9 +179,17 @@ live events and administration.
   (AES-256-GCM) and never returned by the API or sent to clients.
 - OAuth uses state bound to the browser, PKCE, and for OpenID Connect a nonce
   and a verified ID token.
-- Users' own providers cannot reach loopback or private addresses unless the
-  administrator allows it; the check is made on the address actually
-  connected to.
+- Users' own providers and connectors, and `web_fetch`, cannot reach
+  loopback or private addresses unless the administrator allows it; the
+  check is made on the address actually connected to, redirects included.
+- Connector tokens, headers and OAuth tokens are encrypted per connector and
+  per user, never returned by the API, and sent only to that connector.
+  Connector OAuth uses PKCE, state bound to the browser and the issuer check
+  of RFC 9207.
+- A cloud task can only call the tools of the person it answers for. Text
+  from web pages and connectors may try to steer the model; connect only
+  servers you trust, and turn off tools that change data if you do not
+  need them.
 - Request bodies are capped: 64 KB for sign-in, 16 MB for sync, 32 MB for
   chat and 64 MB per file.
 - The web page loads nothing from other servers and runs under a strict
@@ -176,7 +208,8 @@ The web app is plain JavaScript modules in `web/`, embedded into the server
 at build time. After changing it, run `dart run tool/embed_web.dart` (a test
 fails while the embedded copy is stale), or serve the folder directly with
 `TAKO_WEB_DIR=web`. `tool/web_check.mjs` drives every page in headless
-Chrome against a fresh server; see its header.
+Chrome against a fresh server, with `tool/fake_upstream.mjs` as the model
+and `tool/fake_mcp.mjs` as a connector; see its header.
 
 ## License
 

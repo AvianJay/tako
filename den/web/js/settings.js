@@ -3,6 +3,7 @@
 import { api, busy, confirmDialog, copyText, dialog, field, fill, h, navigate, number, requireUser, session, t, time, toast } from './core.js';
 import { badge, page, section, table } from './layout.js';
 import { providerList } from './providers.js';
+import { availableConnectors, connectorList, connectorReturn } from './connectors.js';
 
 export async function settingsPage({ params, root }) {
   const user = await requireUser();
@@ -17,6 +18,7 @@ export async function settingsPage({ params, root }) {
     toast(params.get('error') === 'identity_in_use' ? t('identityInUse') : params.get('error'), 'error');
   }
   if (params.has('linked') || params.has('error')) history.replaceState(null, '', '/settings');
+  connectorReturn(params);
 
   page(root, user, t('settings'),
     profile(user),
@@ -24,6 +26,8 @@ export async function settingsPage({ params, root }) {
     identities(user),
     devices(),
     user.permissions.ownProviders ? section(t('myProviders'), t('myProvidersHelp'), providerList('/v1/me/providers')) : null,
+    user.permissions.ownConnectors ? section(t('myConnectors'), t('connectorsHelp'), connectorList('/v1/me/connectors')) : null,
+    section(t('availableConnectors'), t('availableConnectorsHelp'), availableConnectors()),
     usage());
 }
 

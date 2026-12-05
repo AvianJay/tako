@@ -19,7 +19,9 @@ import '../core/chat/generated_image_store.dart';
 import '../core/chat/message.dart';
 import '../core/chat/response_accumulator.dart';
 import '../core/chat/title_generator.dart';
+import '../core/den/den_account.dart';
 import '../core/den/den_client.dart';
+import '../core/den/den_run_live.dart';
 import '../core/den/sync_engine.dart';
 import '../core/memory/memory.dart';
 import '../core/memory/settings.dart';
@@ -783,15 +785,45 @@ class AppController extends ChangeNotifier {
 
   ConversationTree? _visibleTree;
   String? _visibleLeaf;
+  RemoteReply? _visibleRemote;
   List<ChatMessage> _visibleMessages = const [];
 
+  /// What the Den is writing on the server for the open conversation,
+  /// shown after its stored messages until they sync. Set by [den].
+  RemoteReply? remoteReply;
+
+  RemoteReply? get _openRemoteReply {
+    final reply = remoteReply;
+    return reply != null && reply.conversationId == conversation?.id
+        ? reply
+        : null;
+  }
+
+  /// The Den is answering the open conversation on the server.
+  bool get remoteRunning => _openRemoteReply?.running ?? false;
+
+  void showRemoteReply(RemoteReply? reply) {
+    if (_disposed || identical(reply, remoteReply)) return;
+    remoteReply = reply;
+    _emit();
+  }
+
+  /// The active branch, then whatever the Den is still writing after it.
   List<ChatMessage> get visibleMessages {
     final currentTree = tree;
     final leaf = conversation?.activeLeafId;
-    if (!identical(_visibleTree, currentTree) || _visibleLeaf != leaf) {
-      _visibleMessages = List.unmodifiable(currentTree.pathTo(leaf));
+    final remote = _openRemoteReply;
+    if (!identical(_visibleTree, currentTree) ||
+        _visibleLeaf != leaf ||
+        !identical(_visibleRemote, remote)) {
+      final path = currentTree.pathTo(leaf);
+      _visibleMessages = List.unmodifiable([
+        ...path,
+        ...?remote?.after(path, (id) => currentTree.messageById(id) != null),
+      ]);
       _visibleTree = currentTree;
       _visibleLeaf = leaf;
+      _visibleRemote = remote;
     }
     return _visibleMessages;
   }
@@ -1708,6 +1740,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> send(String text, {ChatMessage? editing}) async {
     if (busy ||
+        remoteRunning ||
         _disposed ||
         (text.trim().isEmpty && draftAttachments.isEmpty && editing == null)) {
       return;
@@ -1848,6 +1881,14 @@ class AppController extends ChangeNotifier {
       token.throwIfCancelled();
       if (editing == null) draftAttachments = [];
       await _saveChatMessage(message);
+      if (await _answerOnDen(
+        provider,
+        message.id,
+        cancel: token,
+        newConversation: isNewConversation,
+      )) {
+        return;
+      }
       await _generate(provider, message.id);
       final answer = visibleMessages.lastOrNull;
       if (isNewConversation &&
@@ -1898,7 +1939,7 @@ class AppController extends ChangeNotifier {
     ChatMessage message, {
     required bool wholeTurn,
   }) async {
-    if (busy || _disposed) return;
+    if (busy || remoteRunning || _disposed) return;
     if (message.conversationId != conversation?.id ||
         !messages.any((m) => m.id == message.id)) {
       return;
@@ -1973,6 +2014,7 @@ class AppController extends ChangeNotifier {
         cancel: token,
       );
       token.throwIfCancelled();
+      if (await _answerOnDen(provider, parentId, cancel: token)) return;
       await _generate(provider, parentId);
     } on RequestCancelled {
       await _refresh();
@@ -1993,7 +2035,73 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Has the Den answer [parentId] on the server, when the chat uses its
+  /// models and that is on. False when it cannot: the device answers.
+  Future<bool> _answerOnDen(
+    ProviderConfig provider,
+    String parentId, {
+    required CancelToken cancel,
+    bool newConversation = false,
+  }) async {
+    final current = conversation;
+    final parent = tree.messageById(parentId);
+    if (current == null ||
+        parent == null ||
+        provider.id != DenAccount.providerId ||
+        !den.answersOnServer ||
+        current.incognito ||
+        current.automationRuleId != null ||
+        provider.generatesImages ||
+        provider.capabilities.imagesOnly ||
+        // Images stay on this device; a model that reads them answers here.
+        provider.capabilities.acceptsImageInput &&
+            parent.content.any((block) => block is ImageBlock)) {
+      return false;
+    }
+    try {
+      if (current.activeLeafId != parentId) {
+        // The server continues the branch it is given; show that one.
+        await chats.setActiveLeaf(current.id, parentId);
+        await _refresh();
+      }
+      final run = await den.startRun(
+        conversation!,
+        parentId,
+        model: provider.model,
+        generateTitle: newConversation,
+        tools: toolSettings.enabled && provider.capabilities.tools,
+      );
+      // Stop was pressed while the run was being started.
+      if (cancel.isCancelled) {
+        unawaited(den.stopRun(run.conversationId).catchError((Object _) {}));
+      }
+      return true;
+    } on Object {
+      // Stopped meanwhile: answer nowhere.
+      cancel.throwIfCancelled();
+      return false;
+    }
+  }
+
+  /// Shows that the Den's run for [conversationId] failed before writing
+  /// an answer.
+  void showRemoteFailure(String conversationId) {
+    if (_disposed || conversation?.id != conversationId) return;
+    errorCode = 'denRunFailed';
+    _emit();
+  }
+
   void stop() {
+    if (!_generating && remoteRunning) {
+      final id = conversation!.id;
+      unawaited(
+        den.stopRun(id).catchError((Object _) {
+          errorCode = 'operationFailed';
+          _emit();
+        }),
+      );
+      return;
+    }
     if (bindControls) automation.pause();
     _attachmentCancel?.cancel();
     _cancel?.cancel();
@@ -2084,13 +2192,18 @@ class AppController extends ChangeNotifier {
     final current = conversation;
     final provider = selectedProvider;
     if (busy ||
+        remoteRunning ||
         _disposed ||
         isGeneratingTitle ||
         current == null ||
         provider == null) {
       return false;
     }
-    return _updateConversationTitle(provider, current, visibleMessages);
+    return _updateConversationTitle(
+      provider,
+      current,
+      tree.pathTo(current.activeLeafId),
+    );
   }
 
   Future<bool> _updateConversationTitle(

@@ -1,41 +1,59 @@
 // The chat page. Conversations and messages are the app's own records, read
 // and written through sync, so a chat started here continues on the phone.
-import { api, fill, h, mark, newId, requireUser, t, timeShort, toast } from './core.js';
+// Answers run on the server ("cloud runs"): several chats can run at once,
+// and they keep going after this page closes. Without that permission the
+// page streams from the gateway itself, one chat at a time.
+import { api, confirmDialog, copyText, dialog, field, fill, h, listenUserEvents, mark, newId, requireUser, runError, session, setTaskCount, streamEvents, t, timeShort, toast } from './core.js';
 import { sidebar } from './layout.js';
+import { renderMarkdown } from './markdown.js';
 
 const PROVIDER_ID = 'tako-den';
 const SYSTEM_PROMPT = 'You are Tako, a personal assistant. The user is chatting from the Tako Den web app. Reply in the language the user writes in. Use Markdown when it helps.';
 
-export async function chatPage({ root }) {
+export async function chatPage({ params, root }) {
   const user = await requireUser();
   if (!user) return;
+  if (!session.info) session.info = await api('/v1/info').catch(() => null);
+  const features = new Set(session.info?.features || []);
+  const cloud = features.has('runs') && user.permissions.cloudRuns !== false;
 
   const db = { conversations: new Map(), messages: new Map() };
   const versions = new Map();
   let seq = 0;
   let current = null;
-  let streaming = null;
+  /** Active runs by conversation id. */
+  const runs = new Map();
+  /** The open conversation's run as its event stream shows it. */
+  let live = null;
+  /** The gateway stream when cloud runs are not available. */
+  let direct = null;
+  let connectors = [];
+  let builtins = [];
   const stop = new AbortController();
 
+  const filter = h('input', { type: 'search', class: 'conv-filter', placeholder: t('searchChats'), 'aria-label': t('searchChats') });
   const list = h('nav', { class: 'conv-list', 'aria-label': t('chats') });
   const log = h('div', { class: 'log', 'aria-live': 'polite' });
   const title = h('h1', { class: 'chat-title' }, t('newChat'));
+  const menu = h('button', { class: 'icon ghost', title: t('rename'), 'aria-label': t('rename'), hidden: true }, '⋯');
   const model = h('select', { class: 'model', 'aria-label': t('model') });
+  const toolsButton = h('button', { type: 'button', class: 'ghost small tools-button', hidden: !cloud }, '🧰 ', h('span', t('tools')));
   const input = h('textarea', { placeholder: t('messagePlaceholder'), rows: 1, 'aria-label': t('messagePlaceholder') });
-  const send = h('button', { type: 'submit', class: 'send', 'aria-label': t('send') }, t('send'));
-  const composer = h('form', { class: 'composer' }, input, send);
+  const send = h('button', { type: 'submit', class: 'send' }, t('send'));
+  const note = h('p', { class: 'composer-note', hidden: true });
+  const composer = h('form', { class: 'composer' }, h('div', { class: 'composer-row' }, input, send), h('div', { class: 'composer-tools' }, toolsButton, note));
   const shell = h('div', { class: 'shell' },
-    sidebar(user, list, () => open(null)),
+    sidebar(user, h('div', { class: 'side-middle' }, h('div', { class: 'side-filter' }, filter), list), () => open(null)),
     h('main', { class: 'chat' },
       h('header', { class: 'chat-head' },
         h('button', { class: 'icon ghost menu-toggle', 'aria-label': t('chats'), onclick: () => shell.classList.toggle('menu') }, '☰'),
-        title, model),
+        title, menu, model),
       log, composer));
   fill(root, shell);
 
   input.addEventListener('input', () => {
     input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 220)}px`;
+    input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -46,8 +64,14 @@ export async function chatPage({ root }) {
   model.addEventListener('change', () => localStorage.setItem('den.model', model.value));
   composer.addEventListener('submit', (e) => {
     e.preventDefault();
-    submit();
+    if (busyHere()) stopCurrent();
+    else submit();
   });
+  filter.addEventListener('input', renderList);
+  toolsButton.addEventListener('click', chooseTools);
+  menu.addEventListener('click', conversationMenu);
+
+  // --- Sync ----------------------------------------------------------------
 
   async function pull() {
     for (;;) {
@@ -69,8 +93,11 @@ export async function chatPage({ root }) {
       seq = page.seq;
       if (!page.more) break;
     }
+    if (current) current = db.conversations.get(current.id) || (direct?.conversation?.id === current.id ? current : null);
   }
 
+  /** Pushes changes, merging conversations changed elsewhere: their other
+   *  fields win, this page's leaf and title stay. */
   async function push(changes) {
     const res = await api('/v1/sync/push', {
       method: 'POST',
@@ -82,10 +109,10 @@ export async function chatPage({ root }) {
       if (r.status === 'conflict') {
         versions.set(key, r.current?.version || 0);
         const mine = changes.find((c) => c.collection === r.collection && c.id === r.id);
-        // A conversation changed elsewhere: keep its other fields, move the
-        // leaf to this reply.
-        if (mine && r.collection === 'conversations' && r.current?.data) {
-          const merged = { ...r.current.data, activeLeafId: mine.data.activeLeafId, updatedAt: mine.data.updatedAt };
+        if (mine?.deleted) {
+          await push([mine]);
+        } else if (mine && r.collection === 'conversations' && r.current?.data) {
+          const merged = { ...r.current.data, activeLeafId: mine.data.activeLeafId, title: mine.data.title, updatedAt: mine.data.updatedAt };
           db.conversations.set(r.id, merged);
           if (current?.id === r.id) current = merged;
           await push([{ collection: 'conversations', id: r.id, data: merged }]);
@@ -96,62 +123,247 @@ export async function chatPage({ root }) {
     }
   }
 
-  async function listen() {
-    while (!stop.signal.aborted) {
-      try {
-        const res = await api('/v1/events', { raw: true, signal: stop.signal });
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let end;
-          while ((end = buffer.indexOf('\n\n')) >= 0) {
-            const block = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            const name = /^event: (.*)$/m.exec(block)?.[1];
-            if (name === 'sync' && !streaming) {
-              await pull();
-              renderList();
-              renderLog();
-            } else if (name === 'models') {
-              loadModels();
-            }
-          }
-        }
-      } catch (e) {
-        if (stop.signal.aborted) return;
-      }
-      await new Promise((r) => setTimeout(r, 3000));
+  let pulling = null;
+  function pullSoon() {
+    pulling ??= pull().then(() => {
+      renderList();
+      renderLog();
+    }).catch(() => {}).finally(() => (pulling = null));
+    return pulling;
+  }
+
+  function onRun(run) {
+    const before = runs.get(run.conversationId);
+    const active = run.status === 'queued' || run.status === 'running';
+    if (active) runs.set(run.conversationId, run);
+    else if (before?.id === run.id) runs.delete(run.conversationId);
+    setTaskCount(runs.size);
+    document.title = `${runs.size ? `(${runs.size}) ` : ''}${session.info?.name || t('appName')}`;
+    if (!active && before && run.conversationId !== current?.id) {
+      const name = db.conversations.get(run.conversationId)?.title || t('untitled');
+      const message = run.status === 'error' ? t('runFailed', { title: name, error: runError(run) }) : t('runFinished', { title: name });
+      if (run.status !== 'stopped') toast(message, run.status === 'error' ? 'error' : 'info');
     }
+    if (run.conversationId === current?.id) {
+      if (active && live?.run.id !== run.id) follow(run);
+      if (live?.run.id === run.id) live.run = run;
+      renderLive();
+      updateComposer();
+    }
+    renderList();
+  }
+
+  listenUserEvents({
+    signal: stop.signal,
+    onReconnect: async () => {
+      await pullSoon();
+      await loadRuns();
+    },
+    onEvent: async (name, data) => {
+      if (name === 'sync') await pullSoon();
+      else if (name === 'models') loadModels();
+      else if (name === 'run') onRun(data.run);
+      else if (name === 'connectors') loadConnectors();
+    },
+  });
+
+  async function loadRuns() {
+    if (!cloud) return;
+    try {
+      const { runs: active } = await api('/v1/runs?active=1', { signal: stop.signal });
+      runs.clear();
+      for (const run of active) runs.set(run.conversationId, run);
+      setTaskCount(runs.size);
+      const mine = current && runs.get(current.id);
+      if (mine && live?.run.id !== mine.id) follow(mine);
+      renderList();
+      updateComposer();
+    } catch {}
   }
 
   async function loadModels() {
     try {
       const ids = (await api('/v1/models')).data.map((m) => m.id);
       const saved = localStorage.getItem('den.model');
-      fill(model, ...ids.map((id) => h('option', { value: id, selected: id === (current?.model || saved) }, id)));
+      const wanted = current?.model || saved;
+      fill(model, ...ids.map((id) => h('option', { value: id, selected: id === wanted }, id)));
       if (!ids.length) fill(model, h('option', { value: '' }, t('noModels')));
     } catch (e) {
       toast(e.message, 'error');
     }
   }
 
+  async function loadConnectors() {
+    if (!cloud) return;
+    try {
+      [{ connectors }, { tools: builtins }] = await Promise.all([api('/v1/connectors'), api('/v1/tools')]);
+    } catch {}
+    updateComposer();
+  }
+
+  // --- Live runs -------------------------------------------------------------
+
+  /** Follows [run]'s event stream while its conversation is open. */
+  function follow(run) {
+    live?.abort.abort();
+    const abort = new AbortController();
+    const state = { run, partial: null, results: new Map(), abort };
+    live = state;
+    stop.signal.addEventListener('abort', () => abort.abort());
+    streamEvents(`/v1/runs/${run.id}/events`, {
+      signal: abort.signal,
+      onEvent: (name, data) => {
+        if (live !== state) return;
+        switch (name) {
+          case 'snapshot':
+            state.run = data.run;
+            state.partial = data.partial;
+            break;
+          case 'delta': {
+            if (!state.partial || state.partial.id !== data.messageId) state.partial = { id: data.messageId, role: 'assistant', content: [] };
+            const add = (type, text) => {
+              const last = state.partial.content.at(-1);
+              if (last?.type === type) last.text += text;
+              else state.partial.content.push({ type, text });
+            };
+            if (data.reasoning) add('reasoning', data.reasoning);
+            if (data.text) add('text', data.text);
+            break;
+          }
+          case 'tool_result':
+            state.results.set(data.toolCallId, data);
+            break;
+          case 'message': {
+            const message = data.message;
+            db.messages.set(message.id, message);
+            const conversation = db.conversations.get(message.conversationId);
+            if (conversation) db.conversations.set(conversation.id, { ...conversation, activeLeafId: message.id });
+            if (current?.id === message.conversationId) current = db.conversations.get(current.id) || current;
+            if (state.partial?.id === message.id) state.partial = null;
+            renderLog();
+            return;
+          }
+          case 'run':
+            state.run = data.run;
+            break;
+          case 'end':
+            state.run = data.run;
+            onRun(data.run);
+            live = null;
+            pullSoon();
+            renderLog();
+            return;
+        }
+        renderLive();
+      },
+    }).catch(() => {}).finally(() => {
+      // The stream broke while the run goes on: pick it up again.
+      if (live === state && !abort.signal.aborted && !stop.signal.aborted) {
+        live = null;
+        setTimeout(() => {
+          const again = current && runs.get(current.id);
+          if (again && !live) follow(again);
+        }, 2000);
+      }
+    });
+  }
+
+  function busyHere() {
+    return !!(current && (runs.has(current.id) || direct?.conversation.id === current.id)) || (!cloud && !!direct);
+  }
+
+  async function stopCurrent() {
+    if (direct && (!current || direct.conversation.id === current.id)) {
+      direct.abort.abort();
+      return;
+    }
+    const run = current && runs.get(current.id);
+    if (!run) return;
+    send.disabled = true;
+    try {
+      onRun(await api(`/v1/runs/${run.id}/stop`, { method: 'POST', body: {} }));
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      send.disabled = false;
+      updateComposer();
+    }
+  }
+
+  // --- Choosing tools ----------------------------------------------------------
+
+  function toolChoice() {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem('den.tools') || '{}');
+    } catch {}
+    return { on: saved.on !== false, off: new Set(saved.off || []) };
+  }
+
+  function saveToolChoice(choice) {
+    localStorage.setItem('den.tools', JSON.stringify({ on: choice.on, off: [...choice.off] }));
+    updateComposer();
+  }
+
+  /** Connector ids to offer, or null for "every ready one". */
+  function chosenConnectors(choice) {
+    const ready = connectors.filter((c) => c.ready);
+    if (!choice.off.size) return null;
+    return ready.filter((c) => !choice.off.has(c.id)).map((c) => c.id);
+  }
+
+  async function chooseTools() {
+    await loadConnectors();
+    const choice = toolChoice();
+    await dialog(t('tools'), (close) => {
+      const master = h('input', { type: 'checkbox', checked: choice.on });
+      const rows = connectors.map((c) => {
+        const box = h('input', { type: 'checkbox', checked: !choice.off.has(c.id), disabled: !c.ready });
+        box.addEventListener('change', () => (box.checked ? choice.off.delete(c.id) : choice.off.add(c.id)));
+        const state = !c.enabled ? t('disabled') : c.oauth && !c.oauth.connected ? t('notConnected') : c.status?.toolCount != null ? t('toolsCountLabel', { count: c.status.toolCount }) : '';
+        return h('label', { class: 'check tool-row' }, box, h('span', h('b', c.displayName), h('small', { class: 'muted' }, ` ${state}`)));
+      });
+      const body = h('div', { class: 'form', hidden: !choice.on },
+        h('h3', t('builtinTools')),
+        h('div', { class: 'tool-list' }, builtins.map((b) => h('div', { class: 'tool-row muted' }, b.available ? '✓ ' : '– ', t(`tool_${b.name}`), b.available ? null : h('small', ` (${t('notConfigured')})`)))),
+        h('h3', t('connectors')),
+        rows.length ? h('div', { class: 'tool-list' }, rows) : h('p', { class: 'muted' }, t('noConnectors')));
+      master.addEventListener('change', () => {
+        choice.on = master.checked;
+        body.hidden = !master.checked;
+      });
+      return h('div', { class: 'form' },
+        h('p', { class: 'help' }, t('toolsHelp')),
+        h('label', { class: 'toggle' }, master, h('span', h('b', t('useTools')))),
+        body,
+        h('div', { class: 'actions' }, h('button', { onclick: () => close() }, t('close'))));
+    });
+    saveToolChoice(choice);
+  }
+
+  // --- Rendering ---------------------------------------------------------------
+
   const visible = (c) => !c.incognito && !c.automationRuleId;
   function renderList() {
-    const items = [...db.conversations.values()].filter(visible).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-    fill(list, ...items.map((c) => h('a', {
-      href: '#',
-      class: current?.id === c.id ? 'on' : '',
-      'aria-current': current?.id === c.id ? 'page' : null,
-      onclick: (e) => {
-        e.preventDefault();
-        open(c.id);
-        shell.classList.remove('menu');
-      },
-    }, c.title || t('newChat'))));
+    const query = filter.value.trim().toLowerCase();
+    const items = [...db.conversations.values()]
+      .filter(visible)
+      .filter((c) => !query || (c.title || '').toLowerCase().includes(query))
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    fill(list, ...items.map((c) => {
+      const run = runs.get(c.id);
+      return h('a', {
+        href: `/?c=${encodeURIComponent(c.id)}`,
+        class: current?.id === c.id ? 'on' : '',
+        'aria-current': current?.id === c.id ? 'page' : null,
+        onclick: (e) => {
+          e.preventDefault();
+          open(c.id);
+          shell.classList.remove('menu');
+        },
+      }, h('span', { class: 'conv-title' }, c.title || t('newChat')),
+      run ? h('span', { class: `run-dot ${run.status}`, title: t(`st_${run.status}`), 'aria-label': t(`st_${run.status}`) }) : null);
+    }));
   }
 
   function path(conv) {
@@ -169,84 +381,365 @@ export async function chatPage({ root }) {
     return out;
   }
 
-  const textOf = (m) => (m.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const reasoningOf = (m) => (m.content || []).filter((b) => b.type === 'reasoning').map((b) => b.text).join('');
+  function children(conversationId) {
+    const map = new Map();
+    for (const m of db.messages.values()) {
+      if (m.conversationId !== conversationId) continue;
+      const key = m.parentId || '';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(m);
+    }
+    for (const kids of map.values()) kids.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    return map;
+  }
+
+  const textOf = (m) => (m?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const reasoningOf = (m) => (m?.content || []).filter((b) => b.type === 'reasoning').map((b) => b.text).join('');
 
   function open(id) {
-    current = id ? db.conversations.get(id) : null;
+    live?.abort.abort();
+    live = null;
+    current = id ? db.conversations.get(id) || null : null;
+    history.replaceState(null, '', current ? `/?c=${encodeURIComponent(current.id)}` : '/');
     if (current?.model && [...model.options].some((o) => o.value === current.model)) model.value = current.model;
+    const run = current && runs.get(current.id);
+    if (run) follow(run);
     renderList();
     renderLog();
+    updateComposer();
     input.focus();
   }
 
-  function bubble(m) {
-    const tools = (m.content || []).filter((b) => b.type === 'toolCall').map((b) => b.name);
-    const reasoning = reasoningOf(m);
-    const body = h('div', { class: 'body' });
-    renderMarkdown(body, textOf(m) || (m.status === 'streaming' ? '' : tools.length ? '' : '…'));
-    return h('article', { class: `msg ${m.role}`, dataset: { id: m.id } },
-      reasoning ? h('details', { class: 'reasoning' }, h('summary', t('reasoning')), h('p', reasoning)) : null,
-      body,
-      tools.length ? h('div', { class: 'tools' }, '🔧 ', tools.join(', ')) : null,
-      m.error ? h('div', { class: 'error' }, m.error) : null,
-      h('time', { datetime: m.createdAt }, timeShort(m.createdAt)));
+  function updateComposer() {
+    const here = busyHere();
+    send.textContent = here ? t('stop') : t('send');
+    send.classList.toggle('danger', here);
+    const run = current && runs.get(current.id);
+    note.hidden = !run;
+    note.textContent = run ? t('cloudNote') : '';
+    const choice = toolChoice();
+    const ready = connectors.filter((c) => c.ready && !choice.off.has(c.id)).length;
+    toolsButton.lastChild.textContent = !choice.on ? `${t('tools')} · ${t('no')}` : ready ? `${t('tools')} · ${ready}` : t('tools');
+    menu.hidden = !current;
   }
+
+  /** Renders a tool call with its result, from the tool message that
+   *  answers it or, while running, from the live result. */
+  function toolCard(call, result) {
+    let args = call.arguments || '{}';
+    try {
+      args = JSON.stringify(JSON.parse(args), null, 2);
+    } catch {}
+    const [connector, tool] = call.name.includes('__') ? call.name.split(/__(.*)/s) : [null, call.name];
+    const failed = result?.isError;
+    const output = result?.content ?? result?.preview;
+    return h('details', { class: `tool-card ${failed ? 'failed' : ''} ${result ? '' : 'pending'}` },
+      h('summary',
+        h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, result ? (failed ? '⚠' : '✓') : '…'),
+        h('span', { class: 'tool-name' }, connector ? h('span', { class: 'muted' }, `${connector} · `) : null, tool),
+        result ? null : h('span', { class: 'muted small' }, ` ${t('toolRunning')}`)),
+      h('div', { class: 'tool-body' },
+        h('div', { class: 'tool-label' }, t('toolArguments')),
+        h('pre', args),
+        output != null ? h('div', { class: 'tool-label' }, t('toolResult')) : null,
+        output != null ? h('pre', { class: 'tool-output' }, output.length > 6000 ? `${output.slice(0, 6000)}…` : output) : null));
+  }
+
+  function branchNav(message, kids) {
+    const siblings = kids.get(message.parentId || '') || [];
+    if (siblings.length < 2) return null;
+    const index = siblings.findIndex((s) => s.id === message.id);
+    const go = (delta) => switchBranch(siblings[(index + delta + siblings.length) % siblings.length], kids);
+    return h('span', { class: 'branch' },
+      h('button', { class: 'ghost tiny', type: 'button', 'aria-label': t('previous'), onclick: () => go(-1) }, '‹'),
+      h('span', { 'aria-label': t('branch', { n: index + 1, total: siblings.length }) }, `${index + 1}/${siblings.length}`),
+      h('button', { class: 'ghost tiny', type: 'button', 'aria-label': t('next'), onclick: () => go(1) }, '›'));
+  }
+
+  /** Shows the branch through [message]: its newest descendants. */
+  async function switchBranch(message, kids) {
+    if (busyHere()) return;
+    let leaf = message;
+    for (;;) {
+      const next = kids.get(leaf.id);
+      if (!next?.length) break;
+      leaf = next.at(-1);
+    }
+    current = { ...current, activeLeafId: leaf.id };
+    db.conversations.set(current.id, current);
+    renderLog();
+    try {
+      await push([{ collection: 'conversations', id: current.id, data: current }]);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }
+
+  function bubble(m, next, kids, last) {
+    const meta = [];
+    if (m.role === 'assistant' && m.model) meta.push(m.model);
+    meta.push(timeShort(m.createdAt));
+    if (m.usage?.outputTokens) meta.push(t('tokensCount', { count: (m.usage.inputTokens || 0) + m.usage.outputTokens }));
+    if (m.role === 'user') {
+      const files = (m.content || []).filter((b) => b.type === 'file' || b.type === 'image');
+      // Markdown, as the app shows what people write.
+      const said = h('div', { class: 'body' });
+      renderMarkdown(said, textOf(m));
+      return h('article', { class: 'msg user', dataset: { id: m.id } },
+        said,
+        files.length ? h('div', { class: 'files' }, files.map((f) => h('span', { class: 'badge' }, f.type === 'file' ? `📄 ${f.name}` : '🖼'))) : null,
+        h('footer', { class: 'msg-foot' }, branchNav(m, kids),
+          h('time', { datetime: m.createdAt }, meta.join(' · ')),
+          h('button', { class: 'ghost tiny', type: 'button', onclick: () => editMessage(m) }, t('editMessage'))));
+    }
+    const results = new Map();
+    if (next?.role === 'tool' && next.parentId === m.id) {
+      for (const b of next.content || []) if (b.type === 'toolResult') results.set(b.toolCallId, b);
+    }
+    const calls = (m.content || []).filter((b) => b.type === 'toolCall');
+    const reasoning = reasoningOf(m);
+    const text = textOf(m);
+    const body = h('div', { class: 'body' });
+    renderMarkdown(body, text);
+    const actions = [];
+    if (text) actions.push(h('button', { class: 'ghost tiny', type: 'button', onclick: () => copyText(text) }, t('copy')));
+    if (last && !busyHere()) {
+      actions.push(h('button', { class: 'ghost tiny', type: 'button', onclick: () => regenerate(m) }, m.status === 'done' ? t('regenerate') : t('retry')));
+    }
+    return h('article', { class: `msg assistant ${m.status}`, dataset: { id: m.id } },
+      reasoning ? h('details', { class: 'reasoning' }, h('summary', t('reasoning')), h('p', reasoning)) : null,
+      text ? body : null,
+      calls.length ? h('div', { class: 'tools' }, calls.map((c) => toolCard(c, results.get(c.id) || live?.results.get(c.id)))) : null,
+      m.error ? h('div', { class: 'error' }, m.error) : m.status === 'stopped' ? h('div', { class: 'muted small' }, t('st_stopped')) : null,
+      h('footer', { class: 'msg-foot' }, branchNav(m, kids), h('time', { datetime: m.createdAt }, meta.join(' · ')), actions));
+  }
+
+  const liveNode = h('div', { class: 'live' });
 
   function renderLog() {
     if (current) current = db.conversations.get(current.id) || current;
     title.textContent = current?.title || t('newChat');
-    const messages = path(current).filter((m) => m.role !== 'tool');
-    if (!messages.length) {
+    const messages = path(current);
+    if (!messages.length && !live && !direct) {
       fill(log, h('div', { class: 'empty' }, mark(), h('p', t('emptyChat'))));
       return;
     }
-    fill(log, ...messages.map(bubble));
-    log.scrollTop = log.scrollHeight;
+    const kids = children(current?.id);
+    const shown = messages.filter((m) => m.role !== 'tool');
+    const lastAssistant = [...shown].reverse().find((m) => m.role === 'assistant');
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+    fill(log, ...shown.map((m) => bubble(m, messages[messages.indexOf(m) + 1], kids, m === lastAssistant && m === shown.at(-1))), liveNode);
+    renderLive();
+    if (near || !log.dataset.rendered) log.scrollTop = log.scrollHeight;
+    log.dataset.rendered = '1';
   }
 
-  async function submit() {
+  let painted = 0;
+  let paintTimer = null;
+  /** The answer being written, redrawn at most every 50 ms. */
+  function renderLive() {
+    const wait = 50 - (Date.now() - painted);
+    if (wait > 0) {
+      paintTimer ??= setTimeout(() => {
+        paintTimer = null;
+        renderLive();
+      }, wait);
+      return;
+    }
+    painted = Date.now();
+    const run = current && (live?.run || runs.get(current.id));
+    const partial = direct?.conversation.id === current?.id ? direct.partial : live?.partial;
+    if (!run && !partial) {
+      fill(liveNode);
+      return;
+    }
+    const status = !run
+      ? ''
+      : run.status === 'queued'
+        ? t('queuedStatus')
+        : run.activity === 'tool'
+          ? t('toolStatus', { name: run.activeTool || '' })
+          : run.activity === 'writing'
+            ? t('writingStatus')
+            : run.status === 'running'
+              ? t('thinkingStatus')
+              : '';
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+    const text = textOf(partial);
+    const reasoning = reasoningOf(partial);
+    const body = h('div', { class: 'body' });
+    if (text) renderMarkdown(body, text);
+    fill(liveNode,
+      partial && (text || reasoning)
+        ? h('article', { class: 'msg assistant streaming' },
+          reasoning ? h('details', { class: 'reasoning', open: !text }, h('summary', t('reasoning')), h('p', reasoning)) : null,
+          text ? body : null)
+        : null,
+      status ? h('div', { class: 'run-status' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), status) : null);
+    if (near) log.scrollTop = log.scrollHeight;
+  }
+
+  // --- Sending -------------------------------------------------------------------
+
+  async function conversationMenu() {
+    if (!current) return;
+    const conversation = current;
+    const action = await dialog(conversation.title || t('newChat'), (close) => {
+      const name = h('input', { value: conversation.title || '', required: true, maxlength: 120 });
+      const form = h('form', { class: 'form' },
+        field(t('chatTitle'), name),
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'ghost danger', onclick: () => close('delete') }, t('deleteChat')),
+          h('button', { type: 'button', class: 'ghost', onclick: () => close() }, t('cancel')),
+          h('button', { type: 'submit' }, t('rename'))));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        close({ title: name.value.trim() });
+      });
+      return form;
+    });
+    if (action === 'delete') {
+      if (!(await confirmDialog(t('confirmDeleteChat', { name: conversation.title || t('newChat') })))) return;
+      const run = runs.get(conversation.id);
+      if (run) await api(`/v1/runs/${run.id}/stop`, { method: 'POST', body: {} }).catch(() => {});
+      const messages = [...db.messages.values()].filter((m) => m.conversationId === conversation.id);
+      try {
+        await push([
+          ...messages.map((m) => ({ collection: 'messages', id: m.id, deleted: true })),
+          { collection: 'conversations', id: conversation.id, deleted: true },
+        ]);
+        for (const m of messages) db.messages.delete(m.id);
+        db.conversations.delete(conversation.id);
+        toast(t('deleted'));
+        open(null);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    } else if (action?.title) {
+      current = { ...conversation, title: action.title, updatedAt: new Date().toISOString() };
+      db.conversations.set(current.id, current);
+      renderList();
+      renderLog();
+      try {
+        await push([{ collection: 'conversations', id: current.id, data: current }]);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+  }
+
+  function editMessage(m) {
+    if (busyHere()) return;
+    const node = log.querySelector(`[data-id="${CSS.escape(m.id)}"]`);
+    if (!node) return;
+    const area = h('textarea', { rows: 3 }, textOf(m));
+    const form = h('form', { class: 'edit-form' }, area,
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'ghost small', onclick: () => renderLog() }, t('cancel')),
+        h('button', { type: 'submit', class: 'small' }, t('saveAndSend'))));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = area.value.trim();
+      if (text) ask(text, m.parentId || null);
+    });
+    fill(node, form);
+    area.focus();
+  }
+
+  /** Answers the user message before [m] again. */
+  function regenerate(m) {
+    let user = m;
+    const seen = new Set();
+    while (user && user.role !== 'user' && !seen.has(user.id)) {
+      seen.add(user.id);
+      user = db.messages.get(user.parentId);
+    }
+    if (!user) return;
+    answer(user.id);
+  }
+
+  function submit() {
     const text = input.value.trim();
-    const chosen = model.value;
-    if (!text || streaming || !chosen) return;
+    if (!text) return;
     input.value = '';
     input.style.height = 'auto';
+    ask(text, current ? current.activeLeafId : null);
+  }
+
+  /** Adds a user message after [parentId] (a new chat when there is no
+   *  current one) and answers it. */
+  async function ask(text, parentId) {
+    const chosen = model.value;
+    if (!chosen || busyHere()) return;
     const now = new Date().toISOString();
     const offset = -new Date().getTimezoneOffset();
+    const isNew = !current;
     if (!current) {
-      current = { id: newId(), title: plainTitle(text), createdAt: now, updatedAt: now, systemPrompt: SYSTEM_PROMPT, activeLeafId: null, providerId: PROVIDER_ID, model: chosen };
+      current = { id: newId(), title: plainTitle(text), createdAt: now, updatedAt: now, systemPrompt: SYSTEM_PROMPT, activeLeafId: null, providerId: PROVIDER_ID, model: chosen, promptConfigKey: null };
+      history.replaceState(null, '', `/?c=${encodeURIComponent(current.id)}`);
     }
-    const userMessage = { id: newId(), conversationId: current.id, parentId: current.activeLeafId, role: 'user', content: [{ type: 'text', text }], createdAt: now, timezoneOffsetMinutes: offset, providerId: PROVIDER_ID, model: chosen, status: 'done' };
-    const history = [{ role: 'system', content: current.systemPrompt || SYSTEM_PROMPT },
-      ...path(current).filter((m) => m.role !== 'tool' && textOf(m)).map((m) => ({ role: m.role, content: textOf(m) })),
-      { role: 'user', content: text }];
+    const userMessage = { id: newId(), conversationId: current.id, parentId, role: 'user', content: [{ type: 'text', text }], createdAt: now, timezoneOffsetMinutes: offset, providerId: PROVIDER_ID, model: chosen, status: 'done', contextEnvelope: null };
     db.messages.set(userMessage.id, userMessage);
     current = { ...current, activeLeafId: userMessage.id, updatedAt: now, model: chosen };
     db.conversations.set(current.id, current);
-    const reply = { id: newId(), conversationId: current.id, parentId: userMessage.id, role: 'assistant', content: [], createdAt: new Date().toISOString(), timezoneOffsetMinutes: offset, providerId: PROVIDER_ID, model: chosen, status: 'streaming' };
-    db.messages.set(reply.id, reply);
-    current = { ...current, activeLeafId: reply.id };
-    db.conversations.set(current.id, current);
-    streaming = reply;
-    send.disabled = true;
     renderList();
     renderLog();
     try {
-      await push([{ collection: 'conversations', id: current.id, data: { ...current, activeLeafId: userMessage.id } }, { collection: 'messages', id: userMessage.id, data: userMessage }]);
+      await push([{ collection: 'conversations', id: current.id, data: current }, { collection: 'messages', id: userMessage.id, data: userMessage }]);
     } catch (e) {
       toast(e.message, 'error');
+      return;
     }
-    const node = log.lastElementChild;
-    const body = node.querySelector('.body');
+    await answer(userMessage.id, { isNew });
+  }
+
+  /** Has the server answer [parentId]; streams from the gateway instead
+   *  when cloud runs are not available. */
+  async function answer(parentId, { isNew = false } = {}) {
+    const conversation = current;
+    const chosen = model.value || conversation.model;
+    if (cloud) {
+      const choice = toolChoice();
+      try {
+        const run = await api('/v1/runs', {
+          method: 'POST',
+          body: {
+            conversationId: conversation.id,
+            parentId,
+            model: chosen,
+            tools: choice.on,
+            ...(choice.on && chosenConnectors(choice) ? { connectors: chosenConnectors(choice) } : {}),
+            generateTitle: isNew,
+          },
+        });
+        onRun(run);
+        return;
+      } catch (e) {
+        if (!['runs_disabled', 'forbidden'].includes(e.code)) {
+          toast(e.message, 'error');
+          return;
+        }
+      }
+    }
+    await streamDirect(conversation, parentId, chosen);
+  }
+
+  /** The gateway streamed into this page: one chat at a time, no tools. */
+  async function streamDirect(conversation, parentId, chosen) {
+    const history = [{ role: 'system', content: conversation.systemPrompt || SYSTEM_PROMPT },
+      ...path({ activeLeafId: parentId }).filter((m) => m.role !== 'tool' && textOf(m)).map((m) => ({ role: m.role, content: textOf(m) }))];
+    const reply = { id: newId(), conversationId: conversation.id, parentId, role: 'assistant', content: [], createdAt: new Date().toISOString(), timezoneOffsetMinutes: -new Date().getTimezoneOffset(), providerId: PROVIDER_ID, model: chosen, status: 'streaming', contextEnvelope: null };
+    direct = { conversation, partial: reply, abort: new AbortController() };
+    updateComposer();
+    renderLog();
     let out = '';
     let thinking = '';
     let usage;
     try {
-      const res = await api('/v1/chat/completions', { method: 'POST', raw: true, body: { model: chosen, stream: true, stream_options: { include_usage: true }, messages: history } });
+      const res = await api('/v1/chat/completions', { method: 'POST', raw: true, signal: direct.abort.signal, body: { model: chosen, stream: true, stream_options: { include_usage: true }, messages: history } });
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let painted = 0;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -265,39 +758,43 @@ export async function chatPage({ root }) {
             if (chunk.usage) usage = chunk.usage;
           } catch {}
         }
-        if (Date.now() - painted > 50) {
-          painted = Date.now();
-          renderMarkdown(body, out || (thinking ? t('thinking') : ''));
-          log.scrollTop = log.scrollHeight;
-        }
+        reply.content = [...(thinking ? [{ type: 'reasoning', text: thinking }] : []), { type: 'text', text: out }];
+        renderLive();
       }
       reply.status = 'done';
     } catch (e) {
-      reply.status = 'error';
-      reply.error = e.message;
+      reply.status = e.name === 'AbortError' ? 'stopped' : 'error';
+      if (e.name !== 'AbortError') reply.error = e.message;
     }
-    reply.content = [...(thinking ? [{ type: 'reasoning', text: thinking }] : []), { type: 'text', text: out }];
+    reply.content = [...(thinking ? [{ type: 'reasoning', text: thinking }] : []), ...(out ? [{ type: 'text', text: out }] : [])];
     if (usage) reply.usage = { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens, totalTokens: usage.total_tokens };
     db.messages.set(reply.id, reply);
-    current = { ...current, updatedAt: new Date().toISOString() };
-    db.conversations.set(current.id, current);
-    streaming = null;
-    send.disabled = false;
+    const updated = { ...(db.conversations.get(conversation.id) || conversation), activeLeafId: reply.id, updatedAt: new Date().toISOString() };
+    db.conversations.set(updated.id, updated);
+    if (current?.id === updated.id) current = updated;
+    direct = null;
+    updateComposer();
     renderList();
     renderLog();
     try {
-      await push([{ collection: 'messages', id: reply.id, data: reply }, { collection: 'conversations', id: current.id, data: current }]);
+      await push([{ collection: 'messages', id: reply.id, data: reply }, { collection: 'conversations', id: updated.id, data: updated }]);
     } catch (e) {
       toast(e.message, 'error');
     }
   }
 
   await pull();
-  renderList();
-  open(null);
   await loadModels();
-  listen();
-  return () => stop.abort();
+  await loadRuns();
+  loadConnectors();
+  open(params.get('c'));
+  return () => {
+    stop.abort();
+    live?.abort.abort();
+    direct?.abort.abort();
+    clearTimeout(paintTimer);
+    document.title = session.info?.name || t('appName');
+  };
 }
 
 /** The first line of a message without Markdown markers, for a title. */
@@ -306,66 +803,4 @@ function plainTitle(text) {
   return line.replace(/^\s*(#{1,6}|[-*+>]|\d+\.)\s+/, '').replace(/(\*\*|__|`|~~)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim().slice(0, 40);
 }
 
-/** A small, safe Markdown subset: fenced code, headings, lists, quotes,
- *  bold, italics, inline code and http(s) links. Builds DOM nodes only. */
-export function renderMarkdown(target, source) {
-  const out = [];
-  const lines = source.replace(/\r\n?/g, '\n').split('\n');
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    const fence = /^```(\S*)/.exec(line);
-    if (fence) {
-      const code = [];
-      i++;
-      while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
-      i++;
-      out.push(h('pre', h('code', { class: fence[1] ? `lang-${fence[1]}` : null }, code.join('\n'))));
-      continue;
-    }
-    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (heading) {
-      out.push(h(`h${Math.min(heading[1].length + 2, 6)}`, inline(heading[2])));
-      i++;
-      continue;
-    }
-    if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
-      const ordered = /^\s*\d+\./.test(line);
-      const items = [];
-      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) items.push(h('li', inline(lines[i++].replace(/^\s*([-*+]|\d+\.)\s+/, ''))));
-      out.push(h(ordered ? 'ol' : 'ul', items));
-      continue;
-    }
-    if (/^>\s?/.test(line)) {
-      const quote = [];
-      while (i < lines.length && /^>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^>\s?/, ''));
-      out.push(h('blockquote', inline(quote.join('\n'))));
-      continue;
-    }
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(```|#{1,4}\s|>|\s*([-*+]|\d+\.)\s)/.test(lines[i])) para.push(lines[i++]);
-    out.push(h('p', inline(para.join('\n'))));
-  }
-  fill(target, ...out);
-}
-
-function inline(text) {
-  const nodes = [];
-  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g;
-  let last = 0;
-  for (const m of text.matchAll(pattern)) {
-    if (m.index > last) nodes.push(text.slice(last, m.index));
-    if (m[1]) nodes.push(h('code', m[1].slice(1, -1)));
-    else if (m[2]) nodes.push(h('strong', m[2].slice(2, -2)));
-    else if (m[3]) nodes.push(h('em', m[3].slice(1, -1)));
-    else if (m[4]) nodes.push(h('a', { href: m[5], target: '_blank', rel: 'noopener noreferrer' }, m[4]));
-    else nodes.push(h('a', { href: m[6], target: '_blank', rel: 'noopener noreferrer' }, m[6]));
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) nodes.push(text.slice(last));
-  return nodes;
-}
+export { renderMarkdown };

@@ -3,9 +3,13 @@ import 'api.dart';
 const defaultPermissions = <String, Object?>{
   'useSharedProviders': true,
   'ownProviders': true,
+  'ownConnectors': true,
+  'cloudRuns': true,
   'dailyTokenLimit': null,
 };
 
+/// Fields added after a database stored its defaults fall back to the
+/// code's defaults, so upgrading does not take permissions away.
 Map<String, Object?> effectivePermissions(
   bool admin,
   Map defaults,
@@ -14,9 +18,9 @@ Map<String, Object?> effectivePermissions(
     ? {...defaultPermissions}
     : {
         for (final key in defaultPermissions.keys)
-          key: key == 'dailyTokenLimit' && overrides[key] == -1
-              ? null
-              : overrides[key] ?? defaults[key],
+          key: key == 'dailyTokenLimit'
+              ? (overrides[key] == -1 ? null : overrides[key] ?? defaults[key])
+              : overrides[key] ?? defaults[key] ?? defaultPermissions[key],
       };
 
 Map<String, Object?> validatePermissions(

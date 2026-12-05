@@ -147,6 +147,7 @@ An iOS build is included and has been tested on a physical iPhone with iCTRL; se
   - Sign in from the first screen (**Or connect to Den…**) or **Settings → Tako Den**: through a browser (password, Google, Discord, GitHub or OpenID Connect), with a password, or with a pairing code.
   - Chats, memory and personalization sync between your devices and the Den's web app. What is already on the phone joins the account. Incognito chats, API keys, automations and device-control settings stay on the device.
   - The Den's models appear as one provider. Its administrator chooses who may use which models and sets daily limits; users can add their own providers on the web.
+  - Chats with the Den's models are answered on the server: a reply keeps going after you leave the app, several chats run at once, and the chat follows it live with a **Stop** button. Those replies can read web pages, search the web and use the Den's connectors (remote MCP servers); the phone's own tools stay with replies written on the phone. Turn it off under **Settings → Tako Den → Answer on the server**.
 
 ## Safety
 
@@ -167,7 +168,7 @@ The app enforces safety; the model only proposes actions.
 - **Untrusted content.** Web pages, screen contents, notifications, command output and Shortcut output are passed to the model as untrusted data.
 - **Network.** Tako connects only to:
   - your model and search providers;
-  - the Tako Den you sign in to, if any, for sync and its models;
+  - the Tako Den you sign in to, if any, for sync, its models and the replies it writes;
   - pages that `fetch_page` and the in-app browser load;
   - model downloads you start yourself: Hugging Face for recommended models, or the URL you enter. Plain HTTP is accepted only inside the local network.
   - your configured iCTRL runner, using authenticated encrypted RPC envelopes.

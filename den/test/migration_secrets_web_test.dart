@@ -38,7 +38,7 @@ void main() {
     final store = Store(db);
     final h = Harness(database: store, admin: false);
     addTearDown(h.close);
-    expect(db.select('PRAGMA user_version').first.values.single, 2);
+    expect(db.select('PRAGMA user_version').first.values.single, 3);
     expect(db.select('PRAGMA foreign_key_check'), isEmpty);
     final me = await h.jsonCall('GET', 'v1/me', token: 'tako_legacy');
     expect((me['user'] as Map)['role'], 'admin');

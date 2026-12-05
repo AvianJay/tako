@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/widgets.dart';
 
+import '../core/chat/conversation.dart';
 import '../core/den/den_account.dart';
 import '../core/den/den_client.dart';
+import '../core/den/den_run_live.dart';
 import '../core/den/sync_engine.dart';
 import '../core/providers/provider_config.dart';
 import '../core/util/json.dart';
@@ -35,7 +37,38 @@ final class DenController extends ChangeNotifier {
   bool _wasGenerating = false;
   bool _disposed = false;
 
+  /// Whether chats with the Den's models are answered on the server. Kept on
+  /// this device only.
+  static const cloudKey = 'den.cloud';
+  bool cloudPreferred = true;
+
+  /// The server's public information, read whenever the event stream
+  /// connects.
+  DenInfo? info;
+
+  /// Runs queued or going on the server, by conversation.
+  final runs = <String, DenRun>{};
+  List<DenConnector> connectors = const [];
+  DenRunLive? _live;
+  int _shownRevision = -1;
+  Timer? _settleTimer;
+  final _finished = StreamController<DenRun>.broadcast();
+
+  /// Runs this device saw end, for a notice when another chat is open.
+  Stream<DenRun> get finishedRuns => _finished.stream;
+
   bool get connected => account != null;
+
+  /// The server can answer chats itself and this account may ask it to.
+  bool get cloudAvailable =>
+      account != null &&
+      (info?.features.contains('runs') ?? false) &&
+      account!.user.mayRunInCloud;
+
+  bool get answersOnServer => cloudAvailable && cloudPreferred;
+
+  bool runningIn(String? conversationId) =>
+      runs[conversationId]?.active ?? false;
 
   static String get deviceName => 'Tako · ${_platform()}';
 
@@ -61,6 +94,7 @@ final class DenController extends ChangeNotifier {
       if (stored == null) return;
       final token = await app.services.readSecret(DenAccount.tokenKey);
       if (_disposed || token == null || token.isEmpty) return;
+      cloudPreferred = await app.settings.getString(cloudKey) != 'off';
       account = stored;
       _start(token);
       _emit();
@@ -196,7 +230,9 @@ final class DenController extends ChangeNotifier {
     await _saveProvider(signedIn, session.token, models);
     // Everything already on this device joins the account.
     await store.enable();
+    cloudPreferred = await app.settings.getString(cloudKey) != 'off';
     account = signedIn;
+    this.info = info;
     _start(session.token);
     _emit();
   }
@@ -247,6 +283,9 @@ final class DenController extends ChangeNotifier {
       ),
       onAccountChanged: () => unawaited(_refreshAccount()),
       onSignedOut: () => unawaited(_tokenRevoked()),
+      onRun: _onRun,
+      onConnectorsChanged: () => unawaited(_refreshConnectors()),
+      onConnected: () => unawaited(_refreshServer()),
     );
     _tableUpdates ??= app.database
         .tableUpdates(
@@ -268,6 +307,8 @@ final class DenController extends ChangeNotifier {
     app.addListener(_watchGeneration);
     engine.startLive();
     unawaited(engine.sync());
+    // Also when the event stream cannot connect, as behind some proxies.
+    unawaited(_refreshServer());
   }
 
   /// Uploads soon after local edits, but not on every save of a reply that
@@ -282,9 +323,187 @@ final class DenController extends ChangeNotifier {
     final generating = app.isGenerating;
     if (_wasGenerating && !generating) _engine?.schedule();
     _wasGenerating = generating;
+    _follow();
   }
 
   Future<void> syncNow() async => _engine?.sync();
+
+  Future<void> setCloudPreferred(bool value) async {
+    cloudPreferred = value;
+    _emit();
+    await app.settings.setString(cloudKey, value ? null : 'off');
+  }
+
+  /// Reads what may have changed while the event stream was down: the
+  /// server's features, this account, its runs and connectors.
+  Future<void> _refreshServer() async {
+    final engine = _engine;
+    if (engine == null) return;
+    try {
+      final fetched = await engine.client.info();
+      if (!identical(engine, _engine)) return;
+      info = fetched;
+    } on Object {
+      return;
+    }
+    unawaited(_refreshAccount());
+    if (info!.features.contains('connectors')) unawaited(_refreshConnectors());
+    if (info!.features.contains('runs')) {
+      try {
+        final active = await engine.client.runs(active: true);
+        if (!identical(engine, _engine)) return;
+        runs
+          ..clear()
+          ..addAll({for (final run in active) run.conversationId: run});
+      } on Object {
+        // Shown again on the next connection.
+      }
+    }
+    _follow();
+    _emit();
+  }
+
+  Future<void> _refreshConnectors() async {
+    final engine = _engine;
+    if (engine == null) return;
+    try {
+      final list = await engine.client.connectors();
+      if (!identical(engine, _engine)) return;
+      connectors = list;
+      _emit();
+    } on Object {
+      // Kept until the next refresh.
+    }
+  }
+
+  void _onRun(DenRun run) {
+    final previous = runs[run.conversationId];
+    if (run.active) {
+      runs[run.conversationId] = run;
+    } else if (previous?.id == run.id) {
+      runs.remove(run.conversationId);
+      if (!_finished.isClosed) _finished.add(run);
+    }
+    _follow();
+    _emit();
+  }
+
+  /// Has the server answer [parentId] of [conversation], after pushing it:
+  /// the server answers only what it has.
+  Future<DenRun> startRun(
+    Conversation conversation,
+    String parentId, {
+    String? model,
+    bool generateTitle = false,
+    bool? tools,
+  }) async {
+    final engine = _engine;
+    if (engine == null || !answersOnServer) {
+      throw const DenException('unavailable', 'Cloud replies are off.');
+    }
+    await engine.sync();
+    if (!identical(engine, _engine)) {
+      throw const DenException('unavailable', 'Signed out.');
+    }
+    final run = await engine.client.startRun(
+      conversationId: conversation.id,
+      parentId: parentId,
+      model: model,
+      generateTitle: generateTitle,
+      tools: tools,
+    );
+    // An event about this run may have arrived first.
+    if (runs[run.conversationId]?.id != run.id) {
+      runs[run.conversationId] = run;
+    }
+    _follow();
+    _emit();
+    return run;
+  }
+
+  Future<void> stopRun(String conversationId) async {
+    final run = runs[conversationId];
+    final engine = _engine;
+    if (run == null || engine == null) return;
+    _onRun(await engine.client.stopRun(run.id));
+  }
+
+  /// The latest runs of this account, newest first.
+  Future<List<DenRun>> recentRuns() async {
+    final engine = _engine;
+    if (engine == null || !cloudAvailable) return const [];
+    return engine.client.runs(limit: 30);
+  }
+
+  /// Follows the run of the open conversation, so its reply shows as it is
+  /// written. A finished run stays shown until its messages have synced.
+  void _follow() {
+    if (_disposed) return;
+    final id = app.conversation?.id;
+    final run = runs[id];
+    final live = _live;
+    if (live != null) {
+      final same =
+          live.conversationId == id &&
+          (run == null || run.id == live.run.id) &&
+          !(live.ended && _settled(live));
+      if (same) return;
+      _dropLive();
+    }
+    final engine = _engine;
+    if (run == null || !run.active || engine == null) return;
+    _live = DenRunLive(engine.client, run)..addListener(_showLive);
+    _showLive();
+  }
+
+  /// Every message of [live] is stored on this device.
+  bool _settled(DenRunLive live) => live.reply.pending.every(
+    (message) => app.tree.messageById(message.id) != null,
+  );
+
+  void _showLive() {
+    final live = _live;
+    if (live == null || _disposed) return;
+    if (!app.isGenerating) app.liveResponse.value = live.partial;
+    // Handled before the reply is shown: showing it may drop [live] at once,
+    // when everything it wrote is already stored.
+    final ended = live.ended && _settleTimer == null;
+    final run = live.run;
+    if (ended) {
+      if (runs[run.conversationId]?.id == run.id) {
+        runs.remove(run.conversationId);
+      }
+      // Its last messages arrive by sync; stop waiting for them eventually.
+      _settleTimer = Timer(const Duration(seconds: 20), () {
+        if (identical(_live, live)) _dropLive();
+        _emit();
+      });
+      _engine?.schedule(Duration.zero);
+    }
+    if (identical(_live, live) && live.revision != _shownRevision) {
+      _shownRevision = live.revision;
+      app.showRemoteReply(live.reply);
+    }
+    if (!ended) return;
+    if (run.status == 'error' && run.leafId == null) {
+      app.showRemoteFailure(run.conversationId);
+    }
+    _emit();
+  }
+
+  void _dropLive() {
+    final live = _live;
+    _live = null;
+    _shownRevision = -1;
+    _settleTimer?.cancel();
+    _settleTimer = null;
+    if (live == null) return;
+    live.removeListener(_showLive);
+    // It may be notifying right now; dispose of it afterwards.
+    scheduleMicrotask(live.dispose);
+    if (app.remoteReply?.runId == live.run.id) app.showRemoteReply(null);
+    if (!app.isGenerating) app.liveResponse.value = null;
+  }
 
   Future<void> _refreshAccount() async {
     final current = account;
@@ -317,6 +536,10 @@ final class DenController extends ChangeNotifier {
     _engine = null;
     engine?.dispose();
     app.removeListener(_watchGeneration);
+    _dropLive();
+    runs.clear();
+    connectors = const [];
+    info = null;
     if (revoke) {
       try {
         await engine?.client.logout();
@@ -339,6 +562,12 @@ final class DenController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _settleTimer?.cancel();
+    _live
+      ?..removeListener(_showLive)
+      ..dispose();
+    _live = null;
+    unawaited(_finished.close());
     _engine?.dispose();
     _engine?.client.close();
     unawaited(_tableUpdates?.cancel());

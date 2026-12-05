@@ -45,7 +45,35 @@ const strings = {
     approveCode: '確認代碼和 App 上顯示的一樣：', approve: '允許', deny: '拒絕', approved: '完成了，回到 App 就能繼續。',
     denied: '已拒絕。', enterCode: '輸入 App 上顯示的代碼', deviceCodeInvalid: '代碼錯誤或已過期。', signedInAs: '登入為 {name}',
     networkError: '連不到伺服器', youAreAdmin: '你是管理員', linkedSuccess: '已連結 {name}',
-    reasoning: '思考過程', 
+    reasoning: '思考過程',
+    tasks: '任務', tasksHelp: '在伺服器上執行的對話，關掉瀏覽器或手機也會繼續。', activeTasks: '進行中', recentTasks: '最近', noTasks: '還沒有任務',
+    st_queued: '排隊中', st_running: '執行中', st_done: '完成', st_stopped: '已停止', st_error: '失敗', stop: '停止',
+    thinkingStatus: '思考中…', writingStatus: '撰寫中…', toolStatus: '使用 {name}…', queuedStatus: '等待空位：同時執行的任務已滿…', startingStatus: '開始中…',
+    cloudNote: '在伺服器上執行，可以離開這頁或開其他對話。', runFinished: '「{title}」完成了', runFailed: '「{title}」失敗：{error}', open: '打開',
+    regenerate: '重新產生', retry: '重試', continue: '繼續', editMessage: '編輯', saveAndSend: '送出', rename: '重新命名', deleteChat: '刪除對話',
+    confirmDeleteChat: '刪除「{name}」？所有裝置上的這個對話都會刪除。', searchChats: '搜尋對話', untitled: '新對話', chatTitle: '標題',
+    tools: '工具', useTools: '使用工具', toolsHelp: '雲端任務可以用這些工具。', builtinTools: '內建工具', tool_web_fetch: '讀取網頁', tool_web_search: '搜尋網頁',
+    notConfigured: '管理員未設定', connectors: '連接器', noConnectors: '還沒有連接器。到「設定」加入 MCP 伺服器。', connect: '連線', disconnect: '中斷連線',
+    connected: '已連線', notConnected: '未連線', toolArguments: '參數', toolResult: '結果', toolRunning: '執行中…', tokensCount: '{count} tokens',
+    stepsCount: '{count} 輪', toolCallsCount: '{count} 次工具', branch: '第 {n}/{total} 個版本', previous: '上一個', next: '下一個', duration: '{s} 秒',
+    connectorsHelp: '遠端 MCP 伺服器。雲端任務會用它們的工具，App 也能透過 Den 使用。', myConnectors: '我的連接器', availableConnectors: '可以用的共用連接器',
+    availableConnectorsHelp: '管理員分享的連接器。需要 OAuth 的，先連線你自己的帳號。', sharedConnectors: '共用連接器',
+    sharedConnectorsHelp: '每位被允許的使用者都能用。OAuth 連接器由每個人連自己的帳號；token 與標頭則共用你填的。', addConnector: '新增連接器',
+    connectorName: '代號', connectorNameHelp: '小寫英數，用在工具名稱前綴，例如 github', connectorUrl: 'MCP 伺服器網址', connectorUrlHelp: 'Streamable HTTP 端點，例如 https://mcp.example.com/mcp',
+    authKind: '驗證方式', auth_none: '不需要', auth_bearer: 'Bearer token', auth_headers: '自訂標頭', auth_oauth: 'OAuth（各自連線帳號）', token: 'Token', tokenKeep: '留空保持不變',
+    headersField: '標頭', headersHelp: '每行一個，例如 X-Api-Key: abc。留空保持不變；要清除就輸入 -', oauthAdvanced: '進階 OAuth 設定', oauthClientIdHelp: '留空時會自動向授權伺服器註冊',
+    oauthScopesHelp: '用空格分隔；留空使用伺服器建議的', toolsCountLabel: '{count} 個工具', manageTools: '工具清單', toolsDialogHelp: '取消勾選的工具不會提供給模型。',
+    readOnlyTool: '唯讀', writesTool: '可能修改資料', connectorOk: '連線成功：{name}，{count} 個工具', connectorConnected: '已連線 {name}', connectorFailed: '連線失敗：{error}',
+    lastCheck: '上次檢查 {time}', protocolLabel: '協定 {version}', tab_connectors: '連接器', tab_cloud: '雲端任務',
+    cloudRuns: '雲端任務', cloudRunsHelp: '讓伺服器替使用者執行對話與工具；關掉 App 或瀏覽器也會繼續。', runsEnabled: '允許雲端任務', maxPerUser: '每人同時執行',
+    maxTotal: '全部同時執行', maxSteps: '每次最多模型輪數', webToolsTitle: '網頁工具', webFetchToggle: '允許讀取網頁（web_fetch）', webFetchPrivate: '允許讀取內網位址',
+    webFetchPrivateHelp: '模型可能被網頁內容誘導去讀取區網服務，只在信任時開啟。', searchService: '搜尋服務（web_search）', search_none: '不使用',
+    search_searxng: 'SearXNG', search_tavily: 'Tavily', search_brave: 'Brave Search', search_serper: 'Serper', search_ddgs: 'DDGS 伺服器', searchBaseUrl: '服務網址',
+    searchApiKey: 'API key', resultCount: '結果數', permOwnConnectors: '可以新增自己的連接器', permCloudRuns: '可以使用雲端任務', runsQueued: '{count} 個排隊中',
+    err_interrupted: '伺服器重新啟動，任務中斷了', err_conversation_deleted: '對話已被刪除', err_empty_response: '模型沒有回答', err_run_active: '這個對話已經有任務在執行',
+    err_runs_disabled: '管理員關閉了雲端任務', err_too_many_runs: '排隊中的任務太多了', err_upstream_rejected: '模型供應商拒絕了這個請求', err_upstream_auth: '模型供應商拒絕了伺服器的金鑰',
+    err_upstream_rate_limited: '模型供應商的速率限制，請稍後再試', err_internal_error: '伺服器發生錯誤', err_oauth_required: '要先連線帳號', err_oauth_unsupported: '這個伺服器不支援 OAuth 自動設定',
+    err_connector_failed: '連不到連接器', err_connector_disabled: '連接器已停用', err_invalid_header: '標頭名稱或值不正確', err_invalid_name: '代號格式不正確',
     identityInUse: '這個帳號已經連結到另一個使用者', changePassword: '變更密碼', setPassword: '設定密碼', passwordHelp: '至少 8 個字元',
     wrongPassword: '目前的密碼不正確', signInMethod: '登入方式', account: '帳號', confirmUnlink: '取消連結 {name}？之後就不能用它登入。',
     noIdentities: '還沒有連結任何帳號', linkWith: '連結 {name}',
@@ -82,7 +110,7 @@ const strings = {
     myProvidersHelp: 'With your own API key. Models appear as me/name/model on all your devices, only for you.',
     providerName: 'Id', providerNameHelp: 'Lowercase letters and digits, used as the model prefix, e.g. openai', providerDisplay: 'Display name', baseUrl: 'Base URL',
     apiKey: 'API key', apiKeyKeep: 'Leave empty to keep', models: 'Model allowlist', modelsHelp: 'One per line; empty offers every model the upstream lists',
-    testOk: 'Connected; {count} models found', usage: 'Usage', sharedTokensToday: '{used} shared-model tokens today',
+    testOk: 'Connected; {count} models found', testOk_one: 'Connected; 1 model found', usage: 'Usage', sharedTokensToday: '{used} shared-model tokens today',
     limit: 'limit {limit}', model: 'Model', day: 'Day', requests: 'Requests', inputTokens: 'Input tokens', outputTokens: 'Output tokens',
     passwordChanged: 'Password changed', server: 'Server', serverName: 'Server name', publicUrl: 'Public URL',
     publicUrlHelp: 'The address phones and OAuth sign-in use, e.g. https://den.example.com', publicUrlLocked: 'Set by TAKO_PUBLIC_URL',
@@ -103,7 +131,35 @@ const strings = {
     approveCode: 'Check that the code matches the one in the app:', approve: 'Allow', deny: 'Deny', approved: 'Done. Go back to the app to continue.',
     denied: 'Denied.', enterCode: 'Enter the code shown in the app', deviceCodeInvalid: 'The code is wrong or has expired.', signedInAs: 'Signed in as {name}',
     networkError: 'Can’t reach the server', youAreAdmin: 'You are an administrator', linkedSuccess: 'Linked {name}',
-    reasoning: 'Reasoning', 
+    reasoning: 'Reasoning',
+    tasks: 'Tasks', tasksHelp: 'Chats running on the server. They keep going when you close the browser or the phone.', activeTasks: 'Active', recentTasks: 'Recent', noTasks: 'No tasks yet',
+    st_queued: 'Queued', st_running: 'Running', st_done: 'Done', st_stopped: 'Stopped', st_error: 'Failed', stop: 'Stop',
+    thinkingStatus: 'Thinking…', writingStatus: 'Writing…', toolStatus: 'Using {name}…', queuedStatus: 'Waiting for a free slot: the limit of running tasks is reached…', startingStatus: 'Starting…',
+    cloudNote: 'Running on the server: you can leave this page or open other chats.', runFinished: '“{title}” is done', runFailed: '“{title}” failed: {error}', open: 'Open',
+    regenerate: 'Regenerate', retry: 'Retry', continue: 'Continue', editMessage: 'Edit', saveAndSend: 'Send', rename: 'Rename', deleteChat: 'Delete chat',
+    confirmDeleteChat: 'Delete “{name}”? It is removed from every device.', searchChats: 'Search chats', untitled: 'New chat', chatTitle: 'Title',
+    tools: 'Tools', useTools: 'Use tools', toolsHelp: 'Tasks on the server can use these tools.', builtinTools: 'Built-in tools', tool_web_fetch: 'Read web pages', tool_web_search: 'Search the web',
+    notConfigured: 'Not set up by the administrator', connectors: 'Connectors', noConnectors: 'No connectors yet. Add MCP servers in Settings.', connect: 'Connect', disconnect: 'Disconnect',
+    connected: 'Connected', notConnected: 'Not connected', toolArguments: 'Arguments', toolResult: 'Result', toolRunning: 'Running…', tokensCount: '{count} tokens',
+    stepsCount: '{count} rounds', stepsCount_one: '1 round', toolCallsCount: '{count} tool calls', toolCallsCount_one: '1 tool call', branch: 'Version {n} of {total}', previous: 'Previous', next: 'Next', duration: '{s} s',
+    connectorsHelp: 'Remote MCP servers. Tasks on the server use their tools, and the app can use them through the Den.', myConnectors: 'My connectors', availableConnectors: 'Shared connectors you can use',
+    availableConnectorsHelp: 'Connectors the administrator shares. For those using OAuth, connect your own account first.', sharedConnectors: 'Shared connectors',
+    sharedConnectorsHelp: 'Every permitted user can use these. With OAuth everyone connects their own account; tokens and headers you enter are shared.', addConnector: 'Add connector',
+    connectorName: 'Id', connectorNameHelp: 'Lowercase letters and digits, the tool-name prefix, e.g. github', connectorUrl: 'MCP server URL', connectorUrlHelp: 'The Streamable HTTP endpoint, e.g. https://mcp.example.com/mcp',
+    authKind: 'Authentication', auth_none: 'None', auth_bearer: 'Bearer token', auth_headers: 'Custom headers', auth_oauth: 'OAuth (each person connects their account)', token: 'Token', tokenKeep: 'Leave empty to keep',
+    headersField: 'Headers', headersHelp: 'One per line, e.g. X-Api-Key: abc. Empty keeps the saved ones; type - to clear them', oauthAdvanced: 'Advanced OAuth settings', oauthClientIdHelp: 'When empty, the server registers itself with the authorization server',
+    oauthScopesHelp: 'Space-separated; empty uses what the server suggests', toolsCountLabel: '{count} tools', toolsCountLabel_one: '1 tool', manageTools: 'Tools', toolsDialogHelp: 'Unchecked tools are never offered to the model.',
+    readOnlyTool: 'Read-only', writesTool: 'May change data', connectorOk: 'Connected to {name}: {count} tools', connectorOk_one: 'Connected to {name}: 1 tool', connectorConnected: 'Connected {name}', connectorFailed: 'Connection failed: {error}',
+    lastCheck: 'Checked {time}', protocolLabel: 'protocol {version}', tab_connectors: 'Connectors', tab_cloud: 'Cloud tasks',
+    cloudRuns: 'Cloud tasks', cloudRunsHelp: 'Let the server run chats and tools for people; they keep going when the app or browser closes.', runsEnabled: 'Allow cloud tasks', maxPerUser: 'Running at once per person',
+    maxTotal: 'Running at once in total', maxSteps: 'Model rounds per task', webToolsTitle: 'Web tools', webFetchToggle: 'Allow reading web pages (web_fetch)', webFetchPrivate: 'Allow private addresses',
+    webFetchPrivateHelp: 'A web page could talk the model into reading services on your network. Turn on only if you trust that.', searchService: 'Search service (web_search)', search_none: 'None',
+    search_searxng: 'SearXNG', search_tavily: 'Tavily', search_brave: 'Brave Search', search_serper: 'Serper', search_ddgs: 'DDGS server', searchBaseUrl: 'Service URL',
+    searchApiKey: 'API key', resultCount: 'Results', permOwnConnectors: 'May add their own connectors', permCloudRuns: 'May use cloud tasks', runsQueued: '{count} queued',
+    err_interrupted: 'The server restarted and the task stopped', err_conversation_deleted: 'The chat was deleted', err_empty_response: 'The model returned no answer', err_run_active: 'This chat already has a task running',
+    err_runs_disabled: 'The administrator turned cloud tasks off', err_too_many_runs: 'Too many tasks are waiting', err_upstream_rejected: 'The model provider refused the request', err_upstream_auth: 'The model provider refused the server’s key',
+    err_upstream_rate_limited: 'The model provider is rate limiting; try again later', err_internal_error: 'Something went wrong on the server', err_oauth_required: 'Connect your account first', err_oauth_unsupported: 'This server does not support automatic OAuth setup',
+    err_connector_failed: 'Can’t reach the connector', err_connector_disabled: 'The connector is turned off', err_invalid_header: 'A header name or value is not valid', err_invalid_name: 'That id is not valid',
     identityInUse: 'That account is linked to another user', changePassword: 'Change password', setPassword: 'Set password', passwordHelp: 'At least 8 characters',
     wrongPassword: 'The current password is wrong', signInMethod: 'Sign-in', account: 'Account', confirmUnlink: 'Unlink {name}? You won’t be able to sign in with it.',
     noIdentities: 'No linked accounts yet', linkWith: 'Link {name}',
@@ -129,7 +185,9 @@ document.documentElement.lang = lang === 'zh-TW' ? 'zh-Hant' : 'en';
 export const hasString = (key) => key in strings[lang] || key in strings.en;
 
 export function t(key, vars = {}) {
-  const text = strings[lang][key] ?? strings.en[key] ?? key;
+  // `<key>_one` is the singular, for languages that have one.
+  const one = vars.count === 1 || vars.count === '1' ? strings[lang][`${key}_one`] : undefined;
+  const text = one ?? strings[lang][key] ?? strings.en[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (_, name) => (vars[name] ?? `{${name}}`).toString());
 }
 
@@ -397,3 +455,75 @@ export function newId() {
 }
 
 export const deviceName = () => `Web · ${navigator.userAgentData?.platform || (/Mac/.test(navigator.platform) ? 'macOS' : navigator.platform) || 'browser'}`;
+
+/** Reads a server-sent event stream from an authenticated route, calling
+ *  [onEvent](name, data) for each event, until it ends or [signal] aborts. */
+export async function streamEvents(path, { signal, onEvent }) {
+  const res = await api(path, { raw: true, signal });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let name = 'message';
+      const data = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) name = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+      }
+      if (!data.length) continue;
+      let parsed;
+      try {
+        parsed = JSON.parse(data.join('\n'));
+      } catch {
+        continue;
+      }
+      await onEvent(name, parsed);
+    }
+  }
+}
+
+/** Keeps `/v1/events` open while [signal] is not aborted, reconnecting with
+ *  a growing pause, and calls [onEvent] for each event. [onReconnect] runs
+ *  after a lost connection comes back, to catch up. */
+export function listenUserEvents({ signal, onEvent, onReconnect }) {
+  (async () => {
+    let pause = 2000;
+    let first = true;
+    while (!signal.aborted) {
+      try {
+        if (!first && onReconnect) await onReconnect();
+        first = false;
+        await streamEvents('/v1/events', { signal, onEvent: async (name, data) => {
+          pause = 2000;
+          await onEvent(name, data);
+        } });
+      } catch (e) {
+        if (signal.aborted || e.status === 401) return;
+      }
+      await new Promise((r) => setTimeout(r, pause));
+      pause = Math.min(pause * 2, 30000);
+    }
+  })();
+}
+
+/** A run's error as people read it. */
+export function runError(run) {
+  const code = run?.error?.code;
+  if (!code) return '';
+  return hasString(`err_${code}`) ? t(`err_${code}`) : run.error.message || code;
+}
+
+/** Shows the number of active tasks on every task link. */
+export function setTaskCount(count) {
+  for (const el of document.querySelectorAll('.task-count')) {
+    el.textContent = count ? String(count) : '';
+    el.hidden = !count;
+  }
+}

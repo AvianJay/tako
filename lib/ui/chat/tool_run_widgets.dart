@@ -23,7 +23,11 @@ class _RunActivity {
     AppController app, {
     List<ChatMessage>? visibleMessages,
   }) {
-    if (!app.isGenerating) return const _RunActivity();
+    if (!app.isGenerating) {
+      return app.remoteRunning
+          ? _RunActivity.remote(visibleMessages ?? app.visibleMessages)
+          : const _RunActivity();
+    }
     String? ownerId;
     for (final message in (visibleMessages ?? app.visibleMessages).reversed) {
       if (message.role == MessageRole.user) break;
@@ -45,6 +49,29 @@ class _RunActivity {
           ? approval?.toolName
           : null,
     );
+  }
+
+  /// The Den runs a batch's calls in order: the first without a result is
+  /// the one running, the rest wait.
+  factory _RunActivity.remote(List<ChatMessage> visible) {
+    for (var index = visible.length - 1; index >= 0; index--) {
+      final message = visible[index];
+      if (message.role == MessageRole.user) break;
+      if (message.role != MessageRole.assistant) continue;
+      final calls = message.content.whereType<ToolCallBlock>().toList();
+      if (calls.isEmpty) break;
+      final next = index + 1 < visible.length ? visible[index + 1] : null;
+      final done = {
+        if (next?.role == MessageRole.tool && next?.parentId == message.id)
+          for (final result in next!.content.whereType<ToolResultBlock>())
+            result.toolCallId,
+      };
+      return _RunActivity(
+        ownerId: message.id,
+        callId: calls.where((call) => !done.contains(call.id)).firstOrNull?.id,
+      );
+    }
+    return const _RunActivity();
   }
 
   final String? ownerId;
@@ -324,7 +351,9 @@ class _ToolRunDrawer extends ConsumerWidget {
               ),
             ),
             if (run != null &&
-                (app.isGenerating || app.activeToolCallId != null))
+                (app.isGenerating ||
+                    app.activeToolCallId != null ||
+                    app.remoteRunning))
               Align(
                 alignment: Alignment.centerRight,
                 child: Padding(

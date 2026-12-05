@@ -95,7 +95,7 @@ final class Admin {
       case ('GET', 'settings', null):
         return json(settings.data);
       case ('PATCH', 'settings', null):
-        final result = settings.patch(await body(request));
+        final result = await settings.patch(await body(request));
         changed(account: true);
         return json(result);
       case ('GET', 'users', null):
