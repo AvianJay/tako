@@ -8,6 +8,7 @@ import '../../app/app_controller.dart';
 import '../../app/den_controller.dart';
 import '../../core/den/den_client.dart';
 import '../../l10n/gen/app_localizations.dart';
+import 'codeaw_screen.dart';
 
 /// The Den this device is signed in to: account, sync status, sign-out.
 class DenScreen extends ConsumerWidget {
@@ -159,6 +160,33 @@ class DenScreen extends ConsumerWidget {
                     onChanged: den.cloudAvailable
                         ? (value) => unawaited(den.setCloudPreferred(value))
                         : null,
+                  ),
+                ),
+              ],
+              if (den.codeaw case final api?) ...[
+                const SizedBox(height: 16),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: ListTile(
+                    key: const ValueKey('den-codeaw'),
+                    leading: const Icon(Icons.computer_outlined),
+                    title: Text(l.codeawTitle),
+                    subtitle: Text(l.codeawHelp),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ListenableBuilder(
+                          listenable: den,
+                          builder: (context, _) => identical(den.codeaw, api)
+                              ? CodeawScreen(api: api, server: account.server)
+                              : Scaffold(
+                                  appBar: AppBar(title: Text(l.codeawTitle)),
+                                  body: Center(child: Text(l.codeawFailed)),
+                                ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],

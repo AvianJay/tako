@@ -4322,6 +4322,168 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'無法使用'**
   String get denConnectorUnavailable;
+
+  /// No description provided for @codeawTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Codeaw 電腦'**
+  String get codeawTitle;
+
+  /// No description provided for @codeawHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'僅供檢視。只有目前登入的這台裝置能看見所選活動，不含提示詞、檔案或遠端控制。'**
+  String get codeawHelp;
+
+  /// No description provided for @codeawPair.
+  ///
+  /// In zh, this message translates to:
+  /// **'配對電腦'**
+  String get codeawPair;
+
+  /// No description provided for @codeawPairName.
+  ///
+  /// In zh, this message translates to:
+  /// **'電腦名稱'**
+  String get codeawPairName;
+
+  /// No description provided for @codeawConsent.
+  ///
+  /// In zh, this message translates to:
+  /// **'允許分享所選工作的狀態'**
+  String get codeawConsent;
+
+  /// No description provided for @codeawConsentHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'配對後可查看上線狀態與可用代理，效期 30 天。工作狀態、時間與嘗試次數仍須在電腦上逐筆選取。'**
+  String get codeawConsentHint;
+
+  /// No description provided for @codeawPairHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'請在自己的電腦上執行下列指令，依提示輸入 Den 網址和一次性配對碼。請勿將配對碼交給他人。'**
+  String get codeawPairHelp;
+
+  /// No description provided for @codeawExpires.
+  ///
+  /// In zh, this message translates to:
+  /// **'到期'**
+  String get codeawExpires;
+
+  /// No description provided for @codeawEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未配對電腦。'**
+  String get codeawEmpty;
+
+  /// No description provided for @codeawNoRuns.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未分享工作。在電腦上用 codeaw-bridge den share 選取工作。'**
+  String get codeawNoRuns;
+
+  /// No description provided for @codeawOnline.
+  ///
+  /// In zh, this message translates to:
+  /// **'線上'**
+  String get codeawOnline;
+
+  /// No description provided for @codeawOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'離線 · 顯示最後已知狀態'**
+  String get codeawOffline;
+
+  /// No description provided for @codeawLastSeen.
+  ///
+  /// In zh, this message translates to:
+  /// **'最後連線'**
+  String get codeawLastSeen;
+
+  /// No description provided for @codeawPresenceOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'僅分享連線狀態與可用代理'**
+  String get codeawPresenceOnly;
+
+  /// No description provided for @codeawAgents.
+  ///
+  /// In zh, this message translates to:
+  /// **'已設定的代理'**
+  String get codeawAgents;
+
+  /// No description provided for @codeawRevoke.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤銷存取權'**
+  String get codeawRevoke;
+
+  /// No description provided for @codeawRevokeBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'要從 Den 移除此配對和已分享的活動嗎？電腦上的工作會繼續執行。'**
+  String get codeawRevokeBody;
+
+  /// No description provided for @codeawFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'無法驗證此活動的存取權。請重新整理或檢查 Den 連線。'**
+  String get codeawFailed;
+
+  /// No description provided for @codeawDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'工作詳細資訊'**
+  String get codeawDetails;
+
+  /// No description provided for @codeawAttempt.
+  ///
+  /// In zh, this message translates to:
+  /// **'嘗試次數'**
+  String get codeawAttempt;
+
+  /// No description provided for @codeawStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'建立時間'**
+  String get codeawStarted;
+
+  /// No description provided for @codeawUpdated.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新時間'**
+  String get codeawUpdated;
+
+  /// No description provided for @codeawRevision.
+  ///
+  /// In zh, this message translates to:
+  /// **'版本'**
+  String get codeawRevision;
+
+  /// No description provided for @codeawOpenLink.
+  ///
+  /// In zh, this message translates to:
+  /// **'開啟工作連結'**
+  String get codeawOpenLink;
+
+  /// No description provided for @codeawState.
+  ///
+  /// In zh, this message translates to:
+  /// **'{state, select, queued{排隊中} running{執行中} waiting{等待中} paused{已暫停} cancelling{正在取消} completed{已完成} failed{失敗} cancelled{已取消} interrupted{已中斷} other{未知}}'**
+  String codeawState(String state);
+
+  /// No description provided for @codeawKind.
+  ///
+  /// In zh, this message translates to:
+  /// **'{kind, select, interactive{互動} scheduled{排程} background{背景} delegated{委派} observed{觀察} other{工作}}'**
+  String codeawKind(String kind);
+
+  /// No description provided for @codeawAttention.
+  ///
+  /// In zh, this message translates to:
+  /// **'{kind, select, approval{請回 Codeaw 審核操作} input{請回 Codeaw 回答問題} quota{請回 Codeaw 檢查用量額度} other{請回 Codeaw 檢查}}'**
+  String codeawAttention(String kind);
 }
 
 class _AppLocalizationsDelegate

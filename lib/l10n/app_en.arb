@@ -993,5 +993,53 @@
   "denConnectorShared": "Shared",
   "denConnectorOff": "Off",
   "denConnectorSignIn": "Sign in on the web",
-  "denConnectorUnavailable": "Unavailable"
+  "denConnectorUnavailable": "Unavailable",
+  "codeawTitle": "Codeaw computers",
+  "codeawHelp": "Read-only. Only this signed-in device can see the selected activity. No prompts, files or remote controls.",
+  "codeawPair": "Pair a computer",
+  "codeawPairName": "Computer name",
+  "codeawConsent": "Share selected run statuses",
+  "codeawConsentHint": "Availability is shared for 30 days. Run status, dates and attempt counts require a separate selection on the computer.",
+  "codeawPairHelp": "On your computer, run the command below, then enter the Den address and one-time code at the prompts. Do not share this code.",
+  "codeawExpires": "Expires",
+  "codeawEmpty": "No paired computers.",
+  "codeawNoRuns": "No runs shared. Select one on the computer with codeaw-bridge den share.",
+  "codeawOnline": "Online",
+  "codeawOffline": "Offline · last known status",
+  "codeawLastSeen": "Last seen",
+  "codeawPresenceOnly": "Availability only",
+  "codeawAgents": "Configured agents",
+  "codeawRevoke": "Revoke access",
+  "codeawRevokeBody": "Remove this pairing and its shared activity from Den? Local work on the computer will continue.",
+  "codeawFailed": "Cannot verify access to this activity. Refresh or check your Den connection.",
+  "codeawDetails": "Run details",
+  "codeawAttempt": "Attempts",
+  "codeawStarted": "Created",
+  "codeawUpdated": "Updated",
+  "codeawRevision": "Revision",
+  "codeawOpenLink": "Open run link",
+  "codeawState": "{state, select, queued{Queued} running{Running} waiting{Waiting} paused{Paused} cancelling{Cancelling} completed{Completed} failed{Failed} cancelled{Cancelled} interrupted{Interrupted} other{Unknown}}",
+  "codeawKind": "{kind, select, interactive{Interactive} scheduled{Scheduled} background{Background} delegated{Delegated} observed{Observed} other{Run}}",
+  "@codeawState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "@codeawKind": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "codeawAttention": "{kind, select, approval{Review the approval in Codeaw} input{Reply to the question in Codeaw} quota{Check the quota in Codeaw} other{Check Codeaw}}",
+  "@codeawAttention": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  }
 }

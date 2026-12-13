@@ -2393,4 +2393,123 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get denConnectorUnavailable => 'Unavailable';
+
+  @override
+  String get codeawTitle => 'Codeaw computers';
+
+  @override
+  String get codeawHelp =>
+      'Read-only. Only this signed-in device can see the selected activity. No prompts, files or remote controls.';
+
+  @override
+  String get codeawPair => 'Pair a computer';
+
+  @override
+  String get codeawPairName => 'Computer name';
+
+  @override
+  String get codeawConsent => 'Share selected run statuses';
+
+  @override
+  String get codeawConsentHint =>
+      'Availability is shared for 30 days. Run status, dates and attempt counts require a separate selection on the computer.';
+
+  @override
+  String get codeawPairHelp =>
+      'On your computer, run the command below, then enter the Den address and one-time code at the prompts. Do not share this code.';
+
+  @override
+  String get codeawExpires => 'Expires';
+
+  @override
+  String get codeawEmpty => 'No paired computers.';
+
+  @override
+  String get codeawNoRuns =>
+      'No runs shared. Select one on the computer with codeaw-bridge den share.';
+
+  @override
+  String get codeawOnline => 'Online';
+
+  @override
+  String get codeawOffline => 'Offline · last known status';
+
+  @override
+  String get codeawLastSeen => 'Last seen';
+
+  @override
+  String get codeawPresenceOnly => 'Availability only';
+
+  @override
+  String get codeawAgents => 'Configured agents';
+
+  @override
+  String get codeawRevoke => 'Revoke access';
+
+  @override
+  String get codeawRevokeBody =>
+      'Remove this pairing and its shared activity from Den? Local work on the computer will continue.';
+
+  @override
+  String get codeawFailed =>
+      'Cannot verify access to this activity. Refresh or check your Den connection.';
+
+  @override
+  String get codeawDetails => 'Run details';
+
+  @override
+  String get codeawAttempt => 'Attempts';
+
+  @override
+  String get codeawStarted => 'Created';
+
+  @override
+  String get codeawUpdated => 'Updated';
+
+  @override
+  String get codeawRevision => 'Revision';
+
+  @override
+  String get codeawOpenLink => 'Open run link';
+
+  @override
+  String codeawState(String state) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'queued': 'Queued',
+      'running': 'Running',
+      'waiting': 'Waiting',
+      'paused': 'Paused',
+      'cancelling': 'Cancelling',
+      'completed': 'Completed',
+      'failed': 'Failed',
+      'cancelled': 'Cancelled',
+      'interrupted': 'Interrupted',
+      'other': 'Unknown',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String codeawKind(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'interactive': 'Interactive',
+      'scheduled': 'Scheduled',
+      'background': 'Background',
+      'delegated': 'Delegated',
+      'observed': 'Observed',
+      'other': 'Run',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String codeawAttention(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'approval': 'Review the approval in Codeaw',
+      'input': 'Reply to the question in Codeaw',
+      'quota': 'Check the quota in Codeaw',
+      'other': 'Check Codeaw',
+    });
+    return '$_temp0';
+  }
 }

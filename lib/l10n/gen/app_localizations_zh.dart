@@ -2267,6 +2267,120 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get denConnectorUnavailable => '無法使用';
+
+  @override
+  String get codeawTitle => 'Codeaw 電腦';
+
+  @override
+  String get codeawHelp => '僅供檢視。只有目前登入的這台裝置能看見所選活動，不含提示詞、檔案或遠端控制。';
+
+  @override
+  String get codeawPair => '配對電腦';
+
+  @override
+  String get codeawPairName => '電腦名稱';
+
+  @override
+  String get codeawConsent => '允許分享所選工作的狀態';
+
+  @override
+  String get codeawConsentHint =>
+      '配對後可查看上線狀態與可用代理，效期 30 天。工作狀態、時間與嘗試次數仍須在電腦上逐筆選取。';
+
+  @override
+  String get codeawPairHelp => '請在自己的電腦上執行下列指令，依提示輸入 Den 網址和一次性配對碼。請勿將配對碼交給他人。';
+
+  @override
+  String get codeawExpires => '到期';
+
+  @override
+  String get codeawEmpty => '尚未配對電腦。';
+
+  @override
+  String get codeawNoRuns => '尚未分享工作。在電腦上用 codeaw-bridge den share 選取工作。';
+
+  @override
+  String get codeawOnline => '線上';
+
+  @override
+  String get codeawOffline => '離線 · 顯示最後已知狀態';
+
+  @override
+  String get codeawLastSeen => '最後連線';
+
+  @override
+  String get codeawPresenceOnly => '僅分享連線狀態與可用代理';
+
+  @override
+  String get codeawAgents => '已設定的代理';
+
+  @override
+  String get codeawRevoke => '撤銷存取權';
+
+  @override
+  String get codeawRevokeBody => '要從 Den 移除此配對和已分享的活動嗎？電腦上的工作會繼續執行。';
+
+  @override
+  String get codeawFailed => '無法驗證此活動的存取權。請重新整理或檢查 Den 連線。';
+
+  @override
+  String get codeawDetails => '工作詳細資訊';
+
+  @override
+  String get codeawAttempt => '嘗試次數';
+
+  @override
+  String get codeawStarted => '建立時間';
+
+  @override
+  String get codeawUpdated => '更新時間';
+
+  @override
+  String get codeawRevision => '版本';
+
+  @override
+  String get codeawOpenLink => '開啟工作連結';
+
+  @override
+  String codeawState(String state) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'queued': '排隊中',
+      'running': '執行中',
+      'waiting': '等待中',
+      'paused': '已暫停',
+      'cancelling': '正在取消',
+      'completed': '已完成',
+      'failed': '失敗',
+      'cancelled': '已取消',
+      'interrupted': '已中斷',
+      'other': '未知',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String codeawKind(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'interactive': '互動',
+      'scheduled': '排程',
+      'background': '背景',
+      'delegated': '委派',
+      'observed': '觀察',
+      'other': '工作',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String codeawAttention(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'approval': '請回 Codeaw 審核操作',
+      'input': '請回 Codeaw 回答問題',
+      'quota': '請回 Codeaw 檢查用量額度',
+      'other': '請回 Codeaw 檢查',
+    });
+    return '$_temp0';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -4532,4 +4646,118 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get denConnectorUnavailable => '無法使用';
+
+  @override
+  String get codeawTitle => 'Codeaw 電腦';
+
+  @override
+  String get codeawHelp => '僅供檢視。只有目前登入的這台裝置能看見所選活動，不含提示詞、檔案或遠端控制。';
+
+  @override
+  String get codeawPair => '配對電腦';
+
+  @override
+  String get codeawPairName => '電腦名稱';
+
+  @override
+  String get codeawConsent => '允許分享所選工作的狀態';
+
+  @override
+  String get codeawConsentHint =>
+      '配對後可查看上線狀態與可用代理，效期 30 天。工作狀態、時間與嘗試次數仍須在電腦上逐筆選取。';
+
+  @override
+  String get codeawPairHelp => '請在自己的電腦上執行下列指令，依提示輸入 Den 網址和一次性配對碼。請勿將配對碼交給他人。';
+
+  @override
+  String get codeawExpires => '到期';
+
+  @override
+  String get codeawEmpty => '尚未配對電腦。';
+
+  @override
+  String get codeawNoRuns => '尚未分享工作。在電腦上用 codeaw-bridge den share 選取工作。';
+
+  @override
+  String get codeawOnline => '線上';
+
+  @override
+  String get codeawOffline => '離線 · 顯示最後已知狀態';
+
+  @override
+  String get codeawLastSeen => '最後連線';
+
+  @override
+  String get codeawPresenceOnly => '僅分享連線狀態與可用代理';
+
+  @override
+  String get codeawAgents => '已設定的代理';
+
+  @override
+  String get codeawRevoke => '撤銷存取權';
+
+  @override
+  String get codeawRevokeBody => '要從 Den 移除此配對和已分享的活動嗎？電腦上的工作會繼續執行。';
+
+  @override
+  String get codeawFailed => '無法驗證此活動的存取權。請重新整理或檢查 Den 連線。';
+
+  @override
+  String get codeawDetails => '工作詳細資訊';
+
+  @override
+  String get codeawAttempt => '嘗試次數';
+
+  @override
+  String get codeawStarted => '建立時間';
+
+  @override
+  String get codeawUpdated => '更新時間';
+
+  @override
+  String get codeawRevision => '版本';
+
+  @override
+  String get codeawOpenLink => '開啟工作連結';
+
+  @override
+  String codeawState(String state) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'queued': '排隊中',
+      'running': '執行中',
+      'waiting': '等待中',
+      'paused': '已暫停',
+      'cancelling': '正在取消',
+      'completed': '已完成',
+      'failed': '失敗',
+      'cancelled': '已取消',
+      'interrupted': '已中斷',
+      'other': '未知',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String codeawKind(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'interactive': '互動',
+      'scheduled': '排程',
+      'background': '背景',
+      'delegated': '委派',
+      'observed': '觀察',
+      'other': '工作',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String codeawAttention(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'approval': '請回 Codeaw 審核操作',
+      'input': '請回 Codeaw 回答問題',
+      'quota': '請回 Codeaw 檢查用量額度',
+      'other': '請回 Codeaw 檢查',
+    });
+    return '$_temp0';
+  }
 }
