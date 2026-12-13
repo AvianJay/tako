@@ -572,3 +572,76 @@ Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'se
 Referrer-Policy: no-referrer
 X-Content-Type-Options: nosniff
 ```
+
+## Codeaw read-only v1
+
+Optional capability `codeaw-readonly-v1` in `GET /v1/info`. With
+`codeaw_read_only` off (default) all `/v1/codeaw/*` routes return 404.
+This protocol is **not** a variant of `/v1/runs` or the sync engine. All
+timestamps below are integer Unix **milliseconds**, not ISO strings. Bodies
+are strict JSON objects. Unknown keys are rejected. Success replies carry
+`"v":1`. Use HTTPS, no redirects; numeric loopback only for local testing.
+
+### Pair and view (one signed-in Tako device)
+
+Use that device's normal `tako_` bearer. A sibling session, even for the same
+account, gets neither this device's list, detail, event nor revoke authority.
+
+| Method and path | Contract |
+|---|---|
+| `POST /v1/codeaw/codes` | `{"v":1,"name":"Studio","shareRuns":false}`. Returns `code`, `scopes` and `expiresAt`. Enter the single-use code on a trusted computer within 5 minutes. Name: up to 48 characters. |
+| `GET /v1/codeaw/devices` | `devices` contains at most 12 active grants with `deviceId,type:"codeaw",name,online,lastSeenAt,expiresAt,agents,scopes,runs`. The first heartbeat may not have arrived (null lastSeenAt). Last known status is not proof of execution or connectivity. |
+| `GET /v1/codeaw/devices/{id}/runs/{alias}` | Returns `deviceId` and the detailed `run` below. A missing, withdrawn, expired or inaccessible resource returns 404. |
+| `GET /v1/codeaw/events` | SSE, event `codeaw` with data `{"v":1}` only. Check access on each delivery and keepalive. Pull on open, wake and reconnect; no durable event replay. |
+| `DELETE /v1/codeaw/devices/{id}` | Revoke and remove this grant and its projection. Returns `ok:true`. Does **not** stop an execution. |
+
+The list contains only `id,kind,state,revision` and optional `attention`
+per run. An in-app `tako://codeaw/{id}/runs/{alias}` reference is resolved
+against the viewer’s existing server, never used as a credential or followed
+as a URL. No session IDs, prompts, transcripts, raw notifications or files.
+
+### Publish (one Codeaw Bridge)
+
+1. `POST /v1/codeaw/claim`, no bearer: `{"v":1,"code":"XXXX-XXXX-XXXX"}`.
+   A one-time exchange returns `deviceId,token,expiresAt,scopes`. Claim and
+   code creation are rate-limited and accept at most 512 bytes.
+2. Use **only** that `codeaw_` token on the three `self` endpoints below.
+   It expires after 30 days, has no account authority, has a separate hashed
+   credential store and cannot read even its own projection. Scopes:
+   `presence:publish` and optionally `runs:publish`. No implicit renewal.
+3. `PUT /v1/codeaw/self` replaces the entire metadata snapshot and refreshes
+   presence. Max 16 KiB, 32 runs, 3 unique agent categories
+   (`personal`, `claude`, `codex`). Send `runs:[]` with presence only.
+   Example with a per-share v4 UUID alias, **not** an internal Run ID:
+
+```json
+{
+  "v": 1, "selection": 1, "agents": ["personal", "codex"],
+  "runs": [{
+    "id": "2f317335-be90-4169-9dfb-e0f7cb7c4c26",
+    "kind": "interactive", "state": "waiting", "attention": "approval",
+    "revision": 3, "attempt": 1, "createdAt": 1000, "updatedAt": 2000
+  }]
+}
+```
+
+   Kinds: `interactive,scheduled,background,delegated,observed`. States:
+   `queued,running,waiting,paused,cancelling,completed,failed,cancelled,interrupted`.
+   Optional attention: `approval` or `input` while waiting, `quota` while paused.
+   Revision ≥ 1. Duplicates are safe; a conflicting revision or a transition
+   out of a terminal state is rejected. Heartbeat every 30 seconds. After 90
+   seconds without one, show offline and preserve the last known execution.
+4. `POST /v1/codeaw/self/withdraw` with `{"v":1,"selection":2,"keep":[]}`
+   retains only specified aliases. Increment `selection` on every edit. Older
+   generations are rejected (409), including delayed in-flight heartbeats.
+   Re-sharing uses a new alias. Only use with `runs:publish`.
+5. `DELETE /v1/codeaw/self` revokes this pairing. These three calls acknowledge
+   with `{"v":1,"ok":true}`. Invalid or revoked publication credentials give
+   401. Revoking or deleting the originating Tako device also removes the
+   pairings. Events are hints only. An expired grant is inaccessible immediately;
+   physical expiry cleanup is opportunistic on Codeaw requests.
+
+No remote execution, approval, artifact, memory, gateway or connector access
+is granted. The isolated SQLite delivery journal has **no** HTTP route,
+production caller, payload storage or execution adapter. It is not a command
+queue a client can use.

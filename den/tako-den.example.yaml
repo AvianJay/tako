@@ -6,6 +6,10 @@
 port: 8787
 data_dir: data
 
+# Allow the signed-in Tako device to pair a read-only Codeaw publisher.
+# Disabled by default. Use HTTPS. Env: TAKO_CODEAW_READ_ONLY=true.
+# codeaw_read_only: true
+
 # The public address, for OAuth sign-in and the links the server hands out.
 # This seeds the admin page's setting; TAKO_PUBLIC_URL locks it instead.
 # public_url: https://den.example.com

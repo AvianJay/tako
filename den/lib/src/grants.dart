@@ -32,15 +32,15 @@ final class Grants {
   }
 
   Map<String, Object?>? get(String kind, String token, {bool consume = false}) {
+    // Claim atomically even if a second connection is finishing the same flow.
     final rows = store.db.select(
-      'SELECT * FROM grants WHERE hash = ? AND kind = ? AND expires_at > ?',
+      consume
+          ? 'DELETE FROM grants WHERE hash = ? AND kind = ? AND expires_at > ? RETURNING *'
+          : 'SELECT * FROM grants WHERE hash = ? AND kind = ? AND expires_at > ?',
       [digest(token), kind, now()],
     );
     if (rows.isEmpty) return null;
     final row = rows.first;
-    if (consume) {
-      store.db.execute('DELETE FROM grants WHERE hash = ?', [digest(token)]);
-    }
     return {
       ...jsonDecode(row['data'] as String) as Map<String, Object?>,
       'userId': row['user_id'],

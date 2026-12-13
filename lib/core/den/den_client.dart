@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../util/json.dart';
+import 'codeaw.dart';
 
 /// A Den answered with an error, or could not be reached ([code]
 /// `unreachable`). Branch on [code]; [message] is for people.
@@ -401,7 +402,7 @@ bool _isLocalHost(String host) {
       (a == 100 && b >= 64 && b <= 127);
 }
 
-final class DenClient {
+final class DenClient implements CodeawApi {
   DenClient(this.server, {this.token, http.Client? client})
     : _client = client ?? http.Client();
 
@@ -589,6 +590,71 @@ final class DenClient {
   Stream<DenEvent> runEvents(String id, {Future<void>? cancel}) =>
       _stream('v1/runs/$id/events', cancel: cancel);
 
+  @override
+  Future<List<CodeawDevice>> codeawDevices() async {
+    final data = await _send('GET', 'v1/codeaw/devices');
+    checkCodeawVersion(data);
+    final devices = asList(data['devices']);
+    if (devices == null || devices.length > 12) {
+      throw const FormatException('Invalid device list');
+    }
+    final result = [
+      for (final entry in devices)
+        CodeawDevice.fromJson(asMap(entry) ?? const {}),
+    ];
+    if (result.map((d) => d.id).toSet().length != result.length) {
+      throw const FormatException('Duplicate device');
+    }
+    return result;
+  }
+
+  @override
+  Future<CodeawPair> pairCodeaw(String name, {required bool shareRuns}) async =>
+      CodeawPair.fromJson(
+        await _send('POST', 'v1/codeaw/codes', {
+          'v': 1,
+          'name': name,
+          'shareRuns': shareRuns,
+        }),
+        shareRuns: shareRuns,
+      );
+
+  @override
+  Future<void> revokeCodeaw(String deviceId) async {
+    final data = await _send(
+      'DELETE',
+      'v1/codeaw/devices/${codeawDeviceId(deviceId)}',
+    );
+    checkCodeawVersion(data);
+    if (data['ok'] != true) {
+      throw const FormatException('Revocation not confirmed');
+    }
+  }
+
+  @override
+  Future<CodeawRun> codeawDetail(CodeawRef ref) async {
+    final data = await _send(
+      'GET',
+      'v1/codeaw/devices/${ref.deviceId}/runs/${ref.id}',
+    );
+    checkCodeawVersion(data);
+    final run = CodeawRun.fromJson(
+      codeawDeviceId(data['deviceId']),
+      asMap(data['run']) ?? const {},
+      detailed: true,
+    );
+    if (run.ref != ref) {
+      throw const FormatException('Mismatched Codeaw resource');
+    }
+    return run;
+  }
+
+  @override
+  Stream<void> codeawNotices(Future<void> cancel) =>
+      _stream('v1/codeaw/events', cancel: cancel)
+          .where((event) => event.name == 'open' || event.name == 'codeaw')
+          .map((_) {});
+
   Future<List<DenConnector>> connectors() async {
     final json = await _send('GET', 'v1/connectors');
     return [
@@ -603,7 +669,8 @@ final class DenClient {
 
   Stream<DenEvent> _stream(String path, {Future<void>? cancel}) async* {
     final request = http.Request('GET', url(path))
-      ..headers.addAll(_headers(json: false));
+      ..headers.addAll(_headers(json: false))
+      ..followRedirects = false;
     final response = await _client.send(request).timeout(_timeout);
     if (response.statusCode != 200) {
       throw _error(response.statusCode, await response.stream.bytesToString());

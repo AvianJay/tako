@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/widgets.dart';
 
 import '../core/chat/conversation.dart';
+import '../core/den/codeaw.dart';
 import '../core/den/den_account.dart';
 import '../core/den/den_client.dart';
 import '../core/den/den_run_live.dart';
@@ -58,6 +59,26 @@ final class DenController extends ChangeNotifier {
   Stream<DenRun> get finishedRuns => _finished.stream;
 
   bool get connected => account != null;
+
+  /// Only show the opt-in surface on a compatible, secure Den. The panel
+  /// gets no ambient sync client and can never invoke an agent or gateway.
+  CodeawApi? get codeaw {
+    final server = account?.server;
+    if (server == null ||
+        server.host.isEmpty ||
+        server.hasFragment ||
+        server.hasQuery ||
+        server.userInfo.isNotEmpty ||
+        info?.features.contains('codeaw-readonly-v1') != true) {
+      return null;
+    }
+    if (server.scheme != 'https' &&
+        !(server.scheme == 'http' &&
+            const {'127.0.0.1', '::1'}.contains(server.host))) {
+      return null;
+    }
+    return _engine?.client;
+  }
 
   /// The server can answer chats itself and this account may ask it to.
   bool get cloudAvailable =>

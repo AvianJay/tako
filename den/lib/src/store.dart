@@ -267,6 +267,13 @@ final class Store {
     );
   }
 
+  /// Re-check already authenticated streams without retaining a bearer.
+  bool activeDevice(String id) => db.select(
+    'SELECT 1 FROM devices d JOIN users u ON u.id=d.user_id '
+    'WHERE d.id=? AND d.revoked=0 AND u.disabled=0',
+    [id],
+  ).isNotEmpty;
+
   List<Map<String, Object?>> listDevices(User user) => [
     for (final row in db.select(
       'SELECT id, name, created_at, last_seen_at FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY last_seen_at DESC',

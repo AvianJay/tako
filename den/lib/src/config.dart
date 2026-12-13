@@ -35,6 +35,7 @@ final class DenConfig {
     this.adminUsername,
     this.adminPassword,
     this.trustProxy = false,
+    this.codeawReadOnly = false,
     this.publicUrlLocked = false,
     this.webDir,
     this.secretKey,
@@ -59,6 +60,9 @@ final class DenConfig {
   /// sign-in limits. Turn on only when every request comes through one
   /// reverse proxy you run (Caddy, nginx, Cloudflare Tunnel).
   final bool trustProxy;
+
+  /// Explicit opt-in. No command transport or account-wide tokens.
+  final bool codeawReadOnly;
   final bool publicUrlLocked;
   final String? webDir;
   final String? secretKey;
@@ -137,6 +141,10 @@ final class DenConfig {
       ],
       adminUsername: env['TAKO_ADMIN_USERNAME'] ?? 'admin',
       adminPassword: env['TAKO_ADMIN_PASSWORD'],
+      codeawReadOnly: switch (env['TAKO_CODEAW_READ_ONLY']?.toLowerCase()) {
+        null => map['codeaw_read_only'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
       trustProxy: switch (env['TAKO_TRUST_PROXY']?.toLowerCase()) {
         null => map['trust_proxy'] == true,
         final value => const {'1', 'true', 'yes'}.contains(value),
