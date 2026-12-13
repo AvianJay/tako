@@ -26,6 +26,7 @@ import 'runs.dart';
 import 'secrets.dart';
 import 'settings.dart';
 import 'config.dart';
+import 'codeaw.dart';
 import 'connectors.dart';
 import 'events.dart';
 import 'gateway.dart';
@@ -65,6 +66,7 @@ final class DenServer {
     grants = Grants(store);
     invites = Invites(store, this.secrets);
     auth = Auth(store, settings, invites, grants, config);
+    codeaw = Codeaw(store, auth, grants, events);
     providers = Providers(
       store,
       settings,
@@ -145,6 +147,7 @@ final class DenServer {
   late final Grants grants;
   late final Invites invites;
   late final Auth auth;
+  late final Codeaw codeaw;
   late final Providers providers;
   late final OAuthStore oauthStore;
   late final OAuth oauth;
@@ -171,6 +174,10 @@ final class DenServer {
       return Response.ok('ok', headers: {'content-type': 'text/plain'});
     }
     if (method == 'GET' && path == 'v1/info') return _info();
+    if (path.startsWith('v1/codeaw/')) {
+      if (!config.codeawReadOnly) return api.error(404, 'not_found');
+      return codeaw.route(request);
+    }
     if (method == 'GET' && path == 'v1/connectors/oauth/callback') {
       auth.limiter.check('oauth:${auth.address(request)}', limit: 60);
       return connectors.finishOAuth(request);
@@ -252,6 +259,7 @@ final class DenServer {
         });
       case ('POST', 'v1/auth/logout'):
         store.deleteDevice(device.user, device.id);
+        events.recheck();
         return _json({'ok': true});
       case ('GET', 'v1/devices'):
         return _json({
@@ -274,7 +282,10 @@ final class DenServer {
         return _pull(request, device);
       case ('GET', 'v1/events'):
         return Response.ok(
-          events.subscribe(device.user.id),
+          events.subscribe(
+            device.user.id,
+            authorized: () => store.activeDevice(device.id),
+          ),
           headers: {
             'content-type': 'text/event-stream',
             'cache-control': 'no-cache',
@@ -301,6 +312,7 @@ final class DenServer {
         device.user,
         path.substring('v1/devices/'.length),
       );
+      if (removed) events.recheck();
       return removed
           ? _json({'ok': true})
           : _error(404, 'not_found', 'No such device.');
@@ -346,6 +358,7 @@ final class DenServer {
       'events',
       'blobs',
       'device-login',
+      if (config.codeawReadOnly) 'codeaw-readonly-v1',
       'oauth',
       if (settings.runs['enabled'] == true) 'runs',
       'connectors',

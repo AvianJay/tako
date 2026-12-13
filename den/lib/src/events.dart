@@ -1,12 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
 
-/// Per-user broadcast of small notices ("pull from seq N"). Clients keep one
-/// `GET /v1/events` stream open and pull when told to.
+/// Per-user (or explicitly scoped device) broadcast of wake-up notices.
+/// A notice is not a durable record: reconnecting clients pull a snapshot.
 final class EventHub {
   final _streams = <String, StreamController<String>>{};
+  final _checks = <void Function()>{};
 
-  Stream<List<int>> subscribe(String userId) {
+  /// Revoke open streams promptly when a device is deleted. Also re-check on
+  /// each delivery and keepalive for changes made by other server components.
+  void recheck() {
+    for (final check in _checks.toList()) {
+      check();
+    }
+  }
+
+  Stream<List<int>> subscribe(String userId, {bool Function()? authorized}) {
     final controller = _streams.putIfAbsent(
       userId,
       StreamController<String>.broadcast,
@@ -14,26 +23,41 @@ final class EventHub {
     late final StreamController<List<int>> out;
     StreamSubscription<String>? events;
     Timer? keepAlive;
+    void check() {
+      if (!out.isClosed && authorized != null && !authorized()) {
+        keepAlive?.cancel();
+        out.close();
+      }
+    }
+
+    void send(String data) {
+      check();
+      if (!out.isClosed) out.add(utf8.encode(data));
+    }
+
     out = StreamController<List<int>>(
       onListen: () {
-        out.add(utf8.encode(': connected\n\n'));
+        if (authorized != null) _checks.add(check);
+        send(': connected\n\n');
+        if (out.isClosed) return;
         events = controller.stream.listen(
-          (e) => out.add(utf8.encode(e)),
+          send,
           onDone: () {
             keepAlive?.cancel();
             out.close();
           },
         );
-        // Proxies drop idle connections; a comment line keeps them open.
         keepAlive = Timer.periodic(
           const Duration(seconds: 25),
-          (_) => out.add(utf8.encode(': ping\n\n')),
+          (_) => send(': ping\n\n'),
         );
       },
       onCancel: () async {
+        _checks.remove(check);
         keepAlive?.cancel();
         await events?.cancel();
-        if (!controller.hasListener) {
+        if (!controller.hasListener &&
+            identical(_streams[userId], controller)) {
           _streams.remove(userId);
           await controller.close();
         }

@@ -29,6 +29,23 @@ Optional: Tako works fully without it.
 
 All state is one SQLite file and a secret key under `data/`.
 
+## Optional Codeaw activity
+
+Disabled by default. **Back up the database and secret key before upgrading**:
+schema v4 adds separate grants and projections even when the feature is
+disabled; an older server rejects the new schema. Restore a matching backup
+to roll back. On a trusted HTTPS Den, set `codeaw_read_only: true` in the
+configuration or `TAKO_CODEAW_READ_ONLY=true` in the server environment.
+The updated Tako app will show *Codeaw computers* on the signed-in Den page.
+
+Pair only on the device which should see the information. The default is
+availability only. Run status requires both consent in Tako and a separate
+selection in the computer's `codeaw-bridge den share <run-id>` command.
+The app can read selected lifecycle metadata or revoke the pairing, not
+run a command, read conversation content or fetch a file. Revocation removes
+the projection from active storage, not from old backups. Den operators can
+read the metadata. See [Codeaw read-only v1](API.md#codeaw-read-only-v1).
+
 ## Run it
 
 With Docker:

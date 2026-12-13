@@ -60,14 +60,15 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 3) throw StateError('Database is newer than this server.');
-  if (version == 3) return;
+  if (version > 4) throw StateError('Database is newer than this server.');
+  if (version == 4) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
     if (version < 2) db.execute(schemaV2);
-    db.execute(schemaV3);
-    db.execute('PRAGMA user_version = 3');
+    if (version < 3) db.execute(schemaV3);
+    db.execute(schemaV4);
+    db.execute('PRAGMA user_version = 4');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -132,4 +133,38 @@ const schemaV3 = '''
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (connector_id, user_id)
   ) STRICT;
+''';
+
+/// Deliberately separate from account devices, general sync and cloud runs.
+/// A projection belongs to exactly the Tako device which minted the grant.
+const schemaV4 = '''
+  CREATE TABLE codeaw_devices (
+    id TEXT PRIMARY KEY,
+    viewer_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    share_runs INTEGER NOT NULL CHECK(share_runs IN (0,1)),
+    expires_at INTEGER NOT NULL, last_seen_at INTEGER,
+    selection INTEGER NOT NULL DEFAULT 0,
+    agents TEXT NOT NULL DEFAULT '[]', runs TEXT NOT NULL DEFAULT '{}'
+  ) STRICT;
+  CREATE INDEX codeaw_viewer ON codeaw_devices(viewer_id);
+  CREATE INDEX codeaw_expiry ON codeaw_devices(expires_at);
+  -- Dormant delivery journal. No command API is registered in v1.
+  CREATE TABLE codeaw_delivery (
+    id TEXT PRIMARY KEY,
+    viewer_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    target_id TEXT NOT NULL REFERENCES codeaw_devices(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN
+      ('pending','delivered','accepted','rejected','expired','revoked','withdrawn')),
+    revision INTEGER NOT NULL DEFAULT 1,
+    run_alias TEXT,
+    UNIQUE(viewer_id,target_id,request_key)
+  ) STRICT;
+  CREATE INDEX codeaw_delivery_target ON codeaw_delivery(target_id,state,expires_at);
+  CREATE TRIGGER codeaw_revoke AFTER UPDATE OF revoked ON devices
+  WHEN NEW.revoked=1 BEGIN
+    DELETE FROM codeaw_devices WHERE viewer_id=NEW.id;
+  END;
 ''';
