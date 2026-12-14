@@ -22,12 +22,15 @@ extension CodeawMemoryClient on DenClient {
         parameters['grantId'] != codeawDeviceId(grantId)) {
       throw const FormatException('Unauthorised collection');
     }
-    final write = method == 'change';
+    final write = method == 'change' || method == 'manage';
     final String route;
     switch (method) {
       case 'list':
       case 'change':
         route = base;
+      case 'collections':
+      case 'manage':
+        route = '$base/collections';
       case 'history':
         final ref = CodeawRef(deviceId, parameters['id'] as String);
         route = '$base/${ref.id}/history';
@@ -40,11 +43,24 @@ extension CodeawMemoryClient on DenClient {
     if (write) {
       const common = {'v', 'action', 'id', 'grantId', 'expected'};
       final keys = switch (parameters['action']) {
+        'link' || 'unlink' || 'erase' when method == 'manage' => {
+          'v',
+          'action',
+          'collectionId',
+          'grantId',
+          'expected',
+        },
         'put' => {...common, 'operation', 'kind', 'value'},
         'delete' => {...common, 'operation'},
         'accept' => common,
         _ => throw const FormatException('Unknown operation'),
       };
+      if (method == 'manage') {
+        codeawDeviceId(parameters['collectionId']);
+        if (!keys.contains('collectionId')) {
+          throw const FormatException('Invalid action');
+        }
+      }
       if (!keys.containsAll(parameters.keys) ||
           parameters.length != keys.length) {
         throw const FormatException('Unrecognized fields');
@@ -77,7 +93,10 @@ extension CodeawMemoryClient on DenClient {
     final result = jsonDecode(utf8.decode(data.takeBytes())) as JsonMap;
     checkCodeawVersion(result);
     if (result['grantId'] != grantId ||
-        (method == 'list'
+        (method == 'manage' &&
+            (result['action'] != parameters['action'] ||
+                result['collectionId'] != parameters['collectionId'])) ||
+        (const {'list', 'collections', 'manage'}.contains(method)
             ? result['deviceId'] != deviceId
             : result['id'] != parameters['id'])) {
       throw const FormatException('Collection changed');

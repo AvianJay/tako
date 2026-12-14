@@ -135,7 +135,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
                   'commands:execute' =>
                     '允許在這部電腦要求文字工作、檢視結果與處理該工作的請求。電腦的模型可能計費。這不授予檔案或終端機存取權。',
                   'memory:sync' =>
-                    '只同步你逐項選擇的摘要、暱稱和偏好，Den 管理者可讀取。收到的項目需另外確認，不會自動改動角色。',
+                    '只有手動分享的項目。Den 可讀取並長期保留；同一配對重新授權會恢復讀取。只有原 Tako 裝置能管理，登出前請先處理。',
                   'gateway:models' =>
                     '允許電腦查詢和使用你在 Den 可存取的聊天模型，可能產生費用。Den 和模型供應商能讀取聊天內容。僅限模型閘道，不含帳號或連接器。',
                   'connectors:invoke' =>
