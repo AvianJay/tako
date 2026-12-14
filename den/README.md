@@ -32,7 +32,7 @@ All state is one SQLite file and a secret key under `data/`.
 ## Optional Codeaw activity
 
 Disabled by default. **Back up the database and secret key before upgrading**:
-schema v6 includes read-only projections (v4), scoped service grants (v5) and encrypted command envelopes (v6) even when the feature is
+schema v7 includes read-only projections (v4), scoped service grants (v5), encrypted command envelopes (v6) and consent-bound requests (v7) even when the feature is
 disabled; an older server rejects the new schema. Restore a matching backup
 to roll back. On a trusted HTTPS Den, set `codeaw_read_only: true` in the
 configuration or `TAKO_CODEAW_READ_ONLY=true` in the server environment.
@@ -50,6 +50,27 @@ An independent, default-off `TAKO_CODEAW_COMMANDS=true` also requires
 the base integration, per-device consent, a separate PC credential and a
 private task key transferred **outside Den**. This is not shell or ACP access.
 See [Connected service grants and commands](API.md#connected-service-grants-and-commands).
+
+### Optional model, connector and phone access
+
+Each switch below defaults to off and requires the base integration, its
+own phone challenge and matching `codeaw-bridge den authorize <scope>` on
+the paired PC. No Run sharing is needed. Do not share codes or keys in chat.
+
+- `TAKO_CODEAW_GATEWAY=true` (`gateway:models`): select Connected gateway
+  in the existing Codeaw Den provider with this exact URL. Calls may incur
+  charges. Unlike legacy account keys the service cannot use account APIs.
+- `TAKO_CODEAW_CONNECTORS=true` (`connectors:invoke`): connected PCs may
+  discover enabled connectors; the exact originating phone reviews the
+  requested origin, tool and arguments before one call. Den can see them.
+- `TAKO_CODEAW_MOBILE=true` (`mobile:request`): enter the separate private
+  PC-generated mobile key only on the corresponding phone. Keep its
+  foreground review page open for notifications, questions, selected small
+  text files and approved shortcuts. Background execution is not assumed.
+
+See [service boundaries and wire format](API.md#gateway-connectors-and-mobile).
+Keep disabled on untrusted or unverified deployments. Revoke one service
+from its device card; this cannot undo a call already sent.
 
 ## Run it
 

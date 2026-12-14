@@ -647,7 +647,7 @@ is granted by read-only pairing. A separate scope is required for each service.
 ## Connected service grants and commands
 
 Optional, separate from read-only projections. All timestamps are Unix
-milliseconds; envelopes use integer `v:1`. Den schema v5 grants, v6 commands.
+milliseconds; envelopes use integer `v:1`. Den schema v5 grants, v6 commands, v7 reviewed requests.
 The current viewer must be the exact active session which paired the PC.
 The PC uses an opaque `deviceId`. Grant and device IDs are 21 lowercase
 alphanumerics; command keys and Run aliases are distinct UUIDv4 identifiers.
@@ -674,6 +674,99 @@ Under `/v1/codeaw`:
   Den account routes. `DELETE self/services/{grantId}` uses this token.
   A grant lasts up to 24 hours, bounded by pairing expiry. Revoking the
   parent or viewer cascades; old backups are not erased. No silent upgrade.
+
+### Gateway, connectors and mobile
+
+Independent default-off flags (also available as lower-case configuration
+names without `TAKO_`) and corresponding `/v1/info` features:
+
+| Flag | Scope | Feature |
+| --- | --- | --- |
+| `TAKO_CODEAW_GATEWAY` | `gateway:models` | `codeaw-gateway-v1` |
+| `TAKO_CODEAW_CONNECTORS` | `connectors:invoke` | `codeaw-connectors-v1` |
+| `TAKO_CODEAW_MOBILE` | `mobile:request` | `codeaw-mobile-v1` |
+
+A grant never implies another. Pair revocation, viewer revocation, disabled
+accounts, scope mismatches or grant expiry invalidate requests. The service
+tokens are not provider credentials, session tokens, or valid as ordinary
+Den account keys. Do not send a command service or read-only credential on
+a gateway or connector request.
+
+**Gateway.** Only `GET /v1/models` and `POST /v1/chat/completions` without a
+query accept a `gateway:models` bearer. Reuse existing model visibility,
+provider routing, shared-user limits and usage accounting; recheck the grant
+before upstream dispatch and when forwarding content. Den and the provider
+can see model inputs. In-flight work and billing cannot be recalled.
+Legacy `tako_` credentials remain account-scoped and are not interchangeable
+with this grant.
+
+**Connector and phone protocol.** `S=/v1/codeaw/self/{service}` for the
+PC with its separate bearer; `V=/v1/codeaw/devices/{deviceId}/{service}` for
+the exact viewer with its original logged-in device token. `service` is
+`connectors` or `mobile`. All payload envelopes have `v:1` and `grantId`.
+Deadlines are absolute Unix milliseconds; reject extra fields or queries.
+No local Run or chat identifiers are needed. The PC binds its receipt to
+the initiating session and grant locally.
+
+- Connector `GET S` returns up to 32 enabled visible `{id,name,origin}`
+  entries in `connectors`. `GET S/catalog/{connectorId}` returns connector
+  name, ID, origin and up to 24 `tools:[{tool,signature,schema}]`. Only
+  small named tools marked read-only and not marked destructive qualify.
+  Hints and schemas are untrusted; metadata discovery may contact MCP.
+- Mobile `PUT V` advertises `{box,expiresAt}` (≤60 s; Tako uses ≤45 s).
+  `GET S` contains that pair only while fresh; no box means unavailable.
+  Cleartext menu `{actions,shortcuts}` is sealed. This is not a lease.
+- `POST S` adds `{key,expiresAt,payload}`, with a fresh UUIDv4 key, ≤120 s,
+  ≤32 requests per grant. Repeat only an identical envelope for the same
+  key; changes conflict. Connector payload: `{connectorId,tool,signature,
+  arguments}`, arguments object ≤4096 UTF-8 bytes. Den adds trusted name and
+  origin to the pending review. Mobile payload: `{box}`, requires fresh
+  presence; sealed request `{kind,text}`. No raw paths, tool proxy or
+  executable input. Same-key insertion and decision transitions use SQLite
+  uniqueness and state/revision compare-and-swap.
+- `GET V` lists up to eight pending `requests` with `payload` and status
+  fields `{key,revision,state,expiresAt,digest}`. Confirm origin, destination
+  and arguments, or review the locally decrypted request. `POST V/{key}/decide`
+  adds `{allow,revision:1,digest,expiresAt}` for exactly one pending item.
+  Decline is terminal. A mobile approval returns `dispatching` exactly once.
+  Connector approval refreshes the tool signature, rechecks the grant and
+  endpoint, leases one dispatch and uses the existing MCP client with
+  protocol retries disabled. Tool errors can still be returned results.
+- Mobile only: `POST V/{key}/complete` adds `{revision:2,digest,expiresAt,box}`
+  after successful lease and execution. A declined or expired lease cannot
+  complete. `GET S/{key}` returns status and, when available, `result`:
+  `{text,isError,truncated}` (≤4000 text units) or mobile `{box}`. States:
+  `pending`, `declined`, `dispatching`, `returned`, `expired`, `unknown`.
+  Expired pending requests become expired and interrupted dispatches become
+  unknown when next reconciled. Never replay an uncertain external operation.
+
+Mobile uses a fresh independent 32-byte secret per grant, transferred
+directly by the user, never through Den. AES-256-GCM boxes are canonical
+base64 of 12 random nonce bytes + ciphertext + 16-byte tag. UTF-8 compact
+JSON AAD is `["connected:mobile:v1",deviceId,grantId,purpose,key,expiresAt]`;
+purpose `presence` uses the empty key, `request` and `result` the request UUID.
+The phone advertises only actions available in its foreground UI and requires
+fresh local consent even under full permissions. Supported forms:
+
+- `notify`: OS submission, not delivery assurance (possible lock-screen text).
+- `question`: one user response `{answer}`, up to 1024 characters.
+- `attachment`: one manually selected and previewed UTF-8 .txt/.md ≤4 KiB;
+  only `{text}` returned. No local paths or arbitrary files.
+- `shortcut`: exact locally allowed name, no inputs or forwarded outputs.
+  Existing audit and OS permission controls apply. Arbitrary or unattended
+  automation is not enabled.
+
+Den sees identities, routing metadata, sizes, decision state and deadlines
+for both services. Den also sees connector arguments and results in clear.
+Sealed content may still reach Den via the chat model if configured as its
+provider. Den can suppress or misreport status; no trusted device attestation
+is claimed. Pending payloads are cleared on decision or expiry reconciliation.
+Results may remain until grant cleanup; revocation cascades by foreign key,
+not retroactive erasure of backups or copies. Verify with `dart test -j 1`,
+Tako `flutter test test/den/codeaw_requests_test.dart` and the paired Codeaw
+`bridge/scripts/den-capabilities-smoke.mjs`. The latter uses the real clients
+and local HTTP, synthetic accounts and fake MCP/model upstreams, not a
+production provider or physical device.
 
 ### Delivery
 
