@@ -6,8 +6,8 @@ import '../../core/den/codeaw.dart';
 import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
 import 'codeaw_artifacts_screen.dart';
-import 'codeaw_requests_screen.dart';
 import 'codeaw_memory_button.dart';
+import 'codeaw_requests_screen.dart';
 import 'codeaw_tasks_screen.dart';
 
 class CodeawServicesPanel extends StatefulWidget {
