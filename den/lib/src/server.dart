@@ -28,6 +28,7 @@ import 'settings.dart';
 import 'config.dart';
 import 'codeaw.dart';
 import 'codeaw_artifacts.dart';
+import 'codeaw_delegations.dart';
 import 'codeaw_memory.dart';
 import 'codeaw_services.dart';
 import 'codeaw_commands.dart';
@@ -84,6 +85,7 @@ final class DenServer {
         if (config.codeawGateway) 'gateway:models',
         if (config.codeawConnectors) 'connectors:invoke',
         if (config.codeawMemory) 'memory:sync',
+        if (config.codeawDelegation) 'agents:delegate',
       },
     );
     providers = Providers(
@@ -216,6 +218,9 @@ final class DenServer {
       }
       if (service == 'artifacts' && config.codeawArtifacts) {
         return codeawArtifacts.route(request);
+      }
+      if (service == 'delegations' && config.codeawDelegation) {
+        return CodeawDelegations(codeawServices).route(request);
       }
       if (service == 'memory' && config.codeawMemory) {
         return codeawMemory.route(request);
@@ -445,6 +450,8 @@ final class DenServer {
       if (config.codeawReadOnly && config.codeawConnectors)
         'codeaw-connectors-v1',
       if (config.codeawReadOnly && config.codeawMemory) 'codeaw-memory-v1',
+      if (config.codeawReadOnly && config.codeawDelegation)
+        'codeaw-delegation-v1',
       'oauth',
       if (settings.runs['enabled'] == true) 'runs',
       'connectors',

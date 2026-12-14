@@ -60,8 +60,8 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 8) throw StateError('Database is newer than this server.');
-  if (version == 8) return;
+  if (version > 9) throw StateError('Database is newer than this server.');
+  if (version == 9) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
@@ -71,8 +71,9 @@ void migrate(Database db) {
     if (version < 5) db.execute(schemaV5);
     if (version < 6) db.execute(schemaV6);
     if (version < 7) db.execute(schemaV7);
-    _migrateMemory(db);
-    db.execute('PRAGMA user_version = 8');
+    if (version < 8) _migrateMemory(db);
+    db.execute(schemaV9);
+    db.execute('PRAGMA user_version = 9');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -295,4 +296,24 @@ const schemaV8 = '''
     UNIQUE(collection_id,operation),
     FOREIGN KEY(collection_id,record_id) REFERENCES codeaw_memory(collection_id,id) ON DELETE CASCADE
   ) WITHOUT ROWID;
+''';
+
+/// One immutable, single-hop request per parent. Den keeps encrypted results
+/// only for the lifetime of this independent delegation service grant.
+const schemaV9 = '''
+  CREATE TABLE codeaw_delegations (
+    grant_id TEXT NOT NULL REFERENCES codeaw_services(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL UNIQUE,
+    parent TEXT NOT NULL UNIQUE,
+    child TEXT NOT NULL UNIQUE,
+    direction TEXT NOT NULL CHECK(direction IN ('toTako','toCodeaw')),
+    expires_at INTEGER NOT NULL,
+    box TEXT NOT NULL,
+    state TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    result TEXT
+  ) STRICT;
+  CREATE INDEX codeaw_delegations_grant ON codeaw_delegations(grant_id);
+  CREATE UNIQUE INDEX codeaw_delegations_active ON codeaw_delegations(grant_id)
+    WHERE state IN ('pending','running','cancelling');
 ''';

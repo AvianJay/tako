@@ -450,6 +450,7 @@ void main() {
           PRIMARY KEY(grant_id,record_id,revision),
           FOREIGN KEY(grant_id,record_id) REFERENCES codeaw_memory(grant_id,id) ON DELETE CASCADE
         ) WITHOUT ROWID;
+        DROP TABLE codeaw_delegations;
         PRAGMA user_version=7;
       ''');
       db.execute(
