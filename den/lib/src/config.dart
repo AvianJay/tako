@@ -38,6 +38,9 @@ final class DenConfig {
     this.codeawReadOnly = false,
     this.codeawCommands = false,
     this.codeawArtifacts = false,
+    this.codeawMobile = false,
+    this.codeawConnectors = false,
+    this.codeawMemory = false,
     this.publicUrlLocked = false,
     this.webDir,
     this.secretKey,
@@ -67,6 +70,9 @@ final class DenConfig {
   final bool codeawReadOnly;
   final bool codeawCommands;
   final bool codeawArtifacts;
+  final bool codeawMobile;
+  final bool codeawConnectors;
+  final bool codeawMemory;
   final bool publicUrlLocked;
   final String? webDir;
   final String? secretKey;
@@ -155,6 +161,18 @@ final class DenConfig {
       },
       codeawArtifacts: switch (env['TAKO_CODEAW_ARTIFACTS']?.toLowerCase()) {
         null => map['codeaw_artifacts'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
+      codeawMemory: switch (env['TAKO_CODEAW_MEMORY']?.toLowerCase()) {
+        null => map['codeaw_memory'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
+      codeawConnectors: switch (env['TAKO_CODEAW_CONNECTORS']?.toLowerCase()) {
+        null => map['codeaw_connectors'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
+      codeawMobile: switch (env['TAKO_CODEAW_MOBILE']?.toLowerCase()) {
+        null => map['codeaw_mobile'] == true,
         final value => const {'1', 'true', 'yes'}.contains(value),
       },
       trustProxy: switch (env['TAKO_TRUST_PROXY']?.toLowerCase()) {

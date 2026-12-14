@@ -78,6 +78,9 @@ final class DenServer {
       enabled: {
         if (config.codeawCommands) 'commands:execute',
         if (config.codeawArtifacts) 'artifacts:share',
+        if (config.codeawMobile) 'mobile:request',
+        if (config.codeawConnectors) 'connectors:invoke',
+        if (config.codeawMemory) 'memory:sync',
       },
     );
     providers = Providers(
@@ -206,6 +209,7 @@ final class DenServer {
       if (service == 'artifacts' && config.codeawArtifacts) {
         return codeawArtifacts.route(request);
       }
+      // Connected memory routes.
       return codeaw.route(request);
     }
     if (method == 'GET' && path == 'v1/connectors/oauth/callback') {
@@ -390,7 +394,12 @@ final class DenServer {
       'device-login',
       if (config.codeawReadOnly) 'codeaw-readonly-v1',
       if (config.codeawReadOnly && config.codeawCommands) 'codeaw-commands-v1',
-      if (config.codeawReadOnly && config.codeawArtifacts) 'codeaw-artifacts-v1',
+      if (config.codeawReadOnly && config.codeawArtifacts)
+        'codeaw-artifacts-v1',
+      if (config.codeawReadOnly && config.codeawMobile) 'codeaw-mobile-v1',
+      if (config.codeawReadOnly && config.codeawConnectors)
+        'codeaw-connectors-v1',
+      if (config.codeawReadOnly && config.codeawMemory) 'codeaw-memory-v1',
       'oauth',
       if (settings.runs['enabled'] == true) 'runs',
       'connectors',

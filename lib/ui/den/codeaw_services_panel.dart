@@ -21,7 +21,14 @@ class CodeawServicesPanel extends StatefulWidget {
 }
 
 class _ServicesState extends State<CodeawServicesPanel> {
-  static const scopes = {'commands:execute', 'artifacts:share'};
+  static const _names = {
+    'commands:execute': '遠端文字工作',
+    'artifacts:share': '指定檔案分享',
+    'memory:sync': '選擇性記憶與偏好',
+    'connectors:invoke': 'Den 連接器',
+    'mobile:request': '手機能力請求',
+  };
+  static final scopes = _names.keys.toSet();
   Set<String> _available = {};
   Map<String, String> _grants = {};
   int? _commandExpiry;
@@ -119,9 +126,17 @@ class _ServicesState extends State<CodeawServicesPanel> {
         content: Text(
           grant != null
               ? '這不會回收已下載的內容，也不代表執行中的工作已停止。'
-              : scope == 'commands:execute'
-              ? '允許在這部電腦要求文字工作、檢視結果與處理該工作的請求。電腦的模型可能計費。這不授予檔案或終端機存取權。'
-              : '只允許取回電腦另行選擇分享的檔案。這不會自動上傳任何內容。',
+              : switch (scope) {
+                  'commands:execute' =>
+                    '允許在這部電腦要求文字工作、檢視結果與處理該工作的請求。電腦的模型可能計費。這不授予檔案或終端機存取權。',
+                  'memory:sync' =>
+                    '只同步你逐項選擇的摘要、暱稱和偏好，Den 管理者可讀取。收到的項目需另外確認，不會自動改動角色。',
+                  'connectors:invoke' =>
+                    '讓電腦探索已啟用的連接器並要求逐次操作。Den 管理者可見請求與結果，手機確認後才會送至連接器。',
+                  'mobile:request' =>
+                    '允許這台電腦向手機提出請求。手機需開啟頁面，逐次檢查並同意才能操作。內容使用另外一把裝置金鑰加密。',
+                  _ => '只允許取回電腦另行選擇分享的檔案。這不會自動上傳任何內容。',
+                },
         ),
         actions: [
           TextButton(
@@ -182,7 +197,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
           if (_available.contains(scope) || _grants.containsKey(scope))
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(scope == 'commands:execute' ? '遠端文字工作' : '指定檔案分享'),
+              title: Text(_names[scope]!),
               subtitle: Text(active.contains(scope) ? '已另外授權' : '未啟用'),
               trailing: TextButton(
                 onPressed: _busy ? null : () => _change(scope),
@@ -222,6 +237,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
           Text('收件授權：${_grants["artifacts:share"]}'),
           CodeawArtifactsButton(api: widget.api, device: widget.device),
         ],
+        // Connected memory actions.
       ],
     );
   }
