@@ -7,6 +7,12 @@ import '../util/json.dart';
 import 'codeaw.dart';
 import 'den_client.dart';
 
+typedef CodeawCommandPage = ({
+  bool personal,
+  List<JsonMap> items,
+  int? observedAt,
+});
+
 /// Per-grant, manually transferred device secret. Den never sees it. No link
 /// to model credentials, the user's ordinary sync records or chat history.
 final class CodeawTasks {
@@ -36,6 +42,14 @@ final class CodeawTasks {
     }
     return bytes;
   }
+
+  static bool validDelivery(JsonMap row) => switch (row['delivery']) {
+    'pending' => row['deliveryRevision'] == 1,
+    'delivered' || 'withdrawn' => row['deliveryRevision'] == 2,
+    'accepted' || 'rejected' => row['deliveryRevision'] == 3,
+    'expired' || 'revoked' => const {2, 3}.contains(row['deliveryRevision']),
+    _ => false,
+  };
 
   static String newKey() {
     final bytes = List.generate(16, (_) => _random.nextInt(256));
@@ -74,7 +88,7 @@ final class CodeawTasks {
     }
   }
 
-  Future<({bool personal, List<JsonMap> items})> list() async {
+  Future<CodeawCommandPage> list() async {
     final data = await api.codeawTaskList(deviceId);
     _check(data);
     if (data['proof'] == null) {
@@ -90,6 +104,7 @@ final class CodeawTasks {
         'key': key,
         'kind': row['kind'],
         'resource': row['resource'],
+        'expectedRevision': row['expectedRevision'],
         'expiresAt': row['expiresAt'],
         'delivery': row['delivery'],
         'deliveryRevision': row['deliveryRevision'],
@@ -114,7 +129,11 @@ final class CodeawTasks {
       }
       items.add(item);
     }
-    return (personal: proof['personal'] == true, items: items);
+    return (
+      personal: proof['personal'] == true,
+      items: items,
+      observedAt: data['observedAt'] as int?,
+    );
   }
 
   /// Seal once before POST. A network failure leaves the caller with the
@@ -160,7 +179,7 @@ final class CodeawTasks {
     _check(envelope);
     final reply = await api.codeawSubmit(deviceId, envelope);
     _check(reply);
-    if (reply['key'] != envelope['key']) {
+    if (reply['key'] != envelope['key'] || !validDelivery(reply)) {
       throw const FormatException('Mismatched acknowledgement');
     }
   }

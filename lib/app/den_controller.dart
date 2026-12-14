@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../core/chat/conversation.dart';
 import '../core/den/codeaw.dart';
+import '../core/den/codeaw_receipts.dart';
 import '../core/den/den_account.dart';
 import '../core/den/den_client.dart';
 import '../core/den/den_run_live.dart';
@@ -320,6 +321,7 @@ final class DenController extends ChangeNotifier {
         .listen((_) => unawaited(_localChange()));
     _lifecycle ??= AppLifecycleListener(
       onResume: () {
+        _recoverReceipts();
         _engine?.startLive();
         _engine?.schedule(Duration.zero);
       },
@@ -355,6 +357,12 @@ final class DenController extends ChangeNotifier {
     await app.settings.setString(cloudKey, value ? null : 'off');
   }
 
+  void _recoverReceipts() {
+    if (codeaw case final DenClient client) {
+      unawaited(CodeawReceipts.recover(client));
+    }
+  }
+
   /// Reads what may have changed while the event stream was down: the
   /// server's features, this account, its runs and connectors.
   Future<void> _refreshServer() async {
@@ -367,6 +375,7 @@ final class DenController extends ChangeNotifier {
     } on Object {
       return;
     }
+    _recoverReceipts();
     unawaited(_refreshAccount());
     if (info!.features.contains('connectors')) unawaited(_refreshConnectors());
     if (info!.features.contains('runs')) {

@@ -1,13 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/den/codeaw.dart';
 import '../../core/den/codeaw_commands.dart';
+import '../../core/den/codeaw_receipts.dart';
 import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
 
@@ -33,7 +31,7 @@ class CodeawTasksScreen extends StatefulWidget {
 class _TasksState extends State<CodeawTasksScreen> {
   final _secret = TextEditingController();
   final _message = TextEditingController();
-  final _vault = const FlutterSecureStorage();
+  static const _vault = CodeawReceipts.vault;
   late final AppLifecycleListener _lifecycle;
   String? _storageKey;
   CodeawTasks? _tasks;
@@ -43,11 +41,19 @@ class _TasksState extends State<CodeawTasksScreen> {
       _busy = false,
       _loading = false,
       _personal = false,
-      _visible = true;
+      _visible = false;
   String? _executor;
   int _minutes = 5;
   String? _error;
-  String? _uncertain;
+  CodeawReceipts? _journal;
+  CodeawReceipt? _uncertain;
+  int? _observedAt;
+  bool _retryUnlock = false;
+  bool get _blocked => _busy || _journal == null || _uncertain != null;
+  bool _mayRelease(CodeawReceipt receipt) =>
+      _tasks != null &&
+      (receipt.grantId != widget.grantId ||
+          (_observedAt != null && _observedAt! >= receipt.expiresAt));
   Timer? _timer;
 
   @override
@@ -57,11 +63,30 @@ class _TasksState extends State<CodeawTasksScreen> {
     _resume();
   }
 
+  @override
+  void didUpdateWidget(CodeawTasksScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api ||
+        oldWidget.device.id != widget.device.id ||
+        oldWidget.grantId != widget.grantId) {
+      final active = _visible;
+      _hide();
+      if (active) _resume();
+    }
+  }
+
   void _resume() {
+    if (_visible) {
+      if (_ready && !_busy) unawaited(_refresh());
+      return;
+    }
     _visible = true;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (_visible && !_busy && !_loading && _tasks != null) {
+      if (!_visible || _busy || _loading || !_ready) return;
+      if (_retryUnlock && _journal == null) {
+        unawaited(_restore());
+      } else if (_tasks != null || _retryUnlock) {
         unawaited(_refresh());
       }
     });
@@ -76,6 +101,12 @@ class _TasksState extends State<CodeawTasksScreen> {
     _message.clear();
     setState(() {
       _tasks = null;
+      _error = null;
+      _storageKey = null;
+      _journal = null;
+      _uncertain = null;
+      _observedAt = null;
+      _retryUnlock = false;
       _executor = null;
       _items = [];
       _ready = false;
@@ -95,22 +126,27 @@ class _TasksState extends State<CodeawTasksScreen> {
 
   Future<void> _restore() async {
     final epoch = ++_epoch;
+    _retryUnlock = false;
+    _ready = false;
     String? key;
     try {
-      final hash = await Sha256().hash(
-        utf8.encode(
-          jsonEncode([
-            widget.api.server.toString(),
-            widget.device.id,
-            widget.grantId,
-            widget.api.token,
-          ]),
-        ),
+      final journal = await CodeawReceipts.open(widget.api);
+      final storageKey = await CodeawReceipts.secretKey(
+        widget.api,
+        widget.device.id,
+        widget.grantId,
       );
-      _storageKey = 'connected.${base64Url.encode(hash.bytes)}';
-      key = await _vault.read(key: _storageKey!);
+      final receipt = await journal.pending(widget.device.id);
+      key = await _vault.read(key: storageKey);
+      if (!mounted || epoch != _epoch) return;
+      _storageKey = storageKey;
+      _journal = journal;
+      _uncertain = receipt;
     } on Object {
-      _storageKey = null; // no unprotected fallback
+      if (!mounted || epoch != _epoch) return;
+      _storageKey = null;
+      _journal = null; // no unprotected fallback
+      _retryUnlock = true;
     }
     if (!mounted || epoch != _epoch) return;
     if (key != null) await _unlock(key);
@@ -133,9 +169,13 @@ class _TasksState extends State<CodeawTasksScreen> {
       );
       final value = await api.list();
       if (!mounted || epoch != _epoch) return;
+      final receipt = await _journal?.inspect(api, value);
+      if (!mounted || epoch != _epoch) return;
       _secret.clear();
       setState(() {
         _tasks = api;
+        _uncertain = receipt;
+        _observedAt = value.observedAt;
         _items = value.items;
         _personal = value.personal;
         if (!_personal) _executor = null;
@@ -149,6 +189,9 @@ class _TasksState extends State<CodeawTasksScreen> {
       }
     } on Object catch (e) {
       if (mounted && epoch == _epoch) {
+        _retryUnlock =
+            _journal == null ||
+            e is DenException && (e.status == null || e.status! >= 500);
         setState(
           () => _error = e is DenException && e.code == 'waiting_for_bridge'
               ? '請等待電腦第一次連線。'
@@ -162,11 +205,17 @@ class _TasksState extends State<CodeawTasksScreen> {
 
   Future<void> _refresh() async {
     final api = _tasks;
-    if (api == null || _loading || !_visible) return;
+    if (api == null || _journal == null) {
+      if (_visible && !_busy && _ready) await _restore();
+      return;
+    }
+    if (_loading || !_visible) return;
     final epoch = _epoch;
     _loading = true;
     try {
       final value = await api.list();
+      if (!mounted || epoch != _epoch) return;
+      final receipt = await _journal?.inspect(api, value);
       if (!mounted || epoch != _epoch) return;
       final changed = value.items
           .where(
@@ -189,7 +238,8 @@ class _TasksState extends State<CodeawTasksScreen> {
         _items = value.items;
         _personal = value.personal;
         if (!_personal) _executor = null;
-        if (_items.any((item) => item['key'] == _uncertain)) _uncertain = null;
+        _uncertain = receipt;
+        _observedAt = value.observedAt;
         _error = null;
       });
       if (changed != null &&
@@ -229,7 +279,8 @@ class _TasksState extends State<CodeawTasksScreen> {
     int? deadline,
   }) async {
     final api = _tasks;
-    if (api == null || _busy || _uncertain != null || !_visible) return;
+    final journal = _journal;
+    if (api == null || journal == null || _blocked || !_visible) return;
     if (kind == 'create' && (_executor != 'personal' || !_personal)) return;
     final key = CodeawTasks.newKey();
     final epoch = _epoch;
@@ -245,6 +296,7 @@ class _TasksState extends State<CodeawTasksScreen> {
       _busy = true;
       _error = null;
     });
+    var submitted = false;
     try {
       final envelope = await api.prepare(
         key: key,
@@ -255,18 +307,90 @@ class _TasksState extends State<CodeawTasksScreen> {
         content: content ?? {},
       );
       if (!mounted || epoch != _epoch) return;
-      _uncertain = key;
-      await api.submit(envelope);
-      if (!mounted || epoch != _epoch) return;
-      _uncertain = null;
-      if (kind == 'create') _message.clear();
-      await _refresh();
-    } on Object catch (e) {
-      if (!mounted || epoch != _epoch) return;
-      if (e is DenException && e.status != null && e.status! < 500) {
-        _uncertain = null;
+      final receipt = CodeawReceipt(api.deviceId, envelope);
+      await journal.reserve(receipt);
+      if (!mounted ||
+          epoch != _epoch ||
+          expiry <= DateTime.now().millisecondsSinceEpoch) {
+        // Not a single network byte was issued. This was a local preparation only.
+        await journal.resolve(receipt);
+        if (mounted && epoch == _epoch) setState(() => _error = '已逾期，未送出。');
+        return;
       }
-      setState(() => _error = '未能確認接收，請重新整理。');
+      setState(() => _uncertain = receipt);
+      if (kind == 'create') _message.clear();
+      submitted = true;
+      await api.submit(envelope);
+      // A fully validated acknowledgement can settle the record even if the
+      // screen disappeared. Never clear on HTTP status alone.
+      await journal.resolve(receipt);
+      if (!mounted || epoch != _epoch) return;
+      setState(() => _uncertain = null);
+      await _refresh();
+    } on Object {
+      if (!mounted || epoch != _epoch) return;
+      if (submitted) {
+        await _refresh();
+      } else {
+        CodeawReceipt? existing;
+        try {
+          existing = await journal.pending(api.deviceId);
+        } on Object {
+          // A damaged or inaccessible journal cannot authorize another POST.
+          if (mounted && epoch == _epoch) _journal = null;
+        }
+        if (!mounted || epoch != _epoch) return;
+        setState(() {
+          _uncertain = existing;
+          _error = existing == null ? '無法安全儲存派工收據，未送出。' : null;
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _release(CodeawReceipt receipt) async {
+    final epoch = _epoch;
+    final journal = _journal;
+    if (_busy || journal == null || !_mayRelease(receipt)) return;
+    final checked = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('已在電腦核對這筆工作？'),
+        content: SelectableText(
+          '${widget.device.name}\n${receipt.key}\n'
+          '解除只移除本機派工鎖，不會取消或重送。沒有收據不代表工作沒執行，請先在電腦確認，避免重複計費。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('保留'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('已核對，解除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        epoch != _epoch ||
+        checked != true ||
+        _busy ||
+        _uncertain?.key != receipt.key ||
+        !_mayRelease(receipt)) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await journal.resolve(receipt);
+      if (mounted && epoch == _epoch) {
+        _message.clear();
+        await _refresh();
+      }
+    } on Object {
+      if (mounted && epoch == _epoch) setState(() => _error = '未能解除派工鎖。');
     } finally {
       if (mounted && epoch == _epoch) setState(() => _busy = false);
     }
@@ -274,14 +398,17 @@ class _TasksState extends State<CodeawTasksScreen> {
 
   Future<void> _withdraw(String key) async {
     if (_busy) return;
+    final epoch = _epoch;
     setState(() => _busy = true);
     try {
       await _tasks!.withdraw(key);
-      if (mounted) await _refresh();
+      if (mounted && epoch == _epoch) await _refresh();
     } on Object {
-      if (mounted) setState(() => _error = '未確認撤回，電腦可能已接收工作。');
+      if (mounted && epoch == _epoch) {
+        setState(() => _error = '未確認撤回，電腦可能已接收工作。');
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && epoch == _epoch) setState(() => _busy = false);
     }
   }
 
@@ -366,6 +493,11 @@ class _TasksState extends State<CodeawTasksScreen> {
     );
   }
 
+  String _uncertainLabel(CodeawReceipt receipt) {
+    if (receipt.grantId != widget.grantId) return '授權已變更';
+    return _mayRelease(receipt) ? '投遞期限已過' : '尚未確認送達';
+  }
+
   String _label(JsonMap row) {
     final state = asString(row['state']);
     if (state != null) {
@@ -382,18 +514,19 @@ class _TasksState extends State<CodeawTasksScreen> {
           '狀態未知';
     }
     final delivery = asString(row['delivery']);
-    if (delivery == 'expired' && row['deliveryRevision'] == 3) {
+    if (delivery == 'expired' && row['deliveryRevision'] != 2) {
       return '投遞逾時，執行結果未知';
     }
     if (delivery == 'accepted' && row['kind'] == 'cancel') {
       return '已要求停止，請看工作狀態';
     }
     return const {
-          'pending': '排隊中',
+          'pending': '已排隊，尚未送達電腦',
           'accepted': '已接收，待同步',
           'rejected': '電腦拒絕',
           'withdrawn': '已撤回',
-          'expired': '已逾期',
+          'expired': '未送達，已逾期',
+          'revoked': '已撤銷，執行結果未知',
           'delivered': '已投遞，待確認',
         }[delivery] ??
         '尚未確認';
@@ -438,7 +571,7 @@ class _TasksState extends State<CodeawTasksScreen> {
             ],
             if (question != null)
               FilledButton.tonal(
-                onPressed: _busy
+                onPressed: _blocked
                     ? null
                     : () => _respond(row, question: question),
                 child: Text(
@@ -447,12 +580,12 @@ class _TasksState extends State<CodeawTasksScreen> {
               ),
             if (const {'running', 'waiting', 'queued'}.contains(state))
               TextButton(
-                onPressed: _busy ? null : () => _send('cancel', task: row),
+                onPressed: _blocked ? null : () => _send('cancel', task: row),
                 child: const Text('要求停止'),
               ),
             if (state == 'completed')
               TextButton(
-                onPressed: _busy ? null : () => _respond(row),
+                onPressed: _blocked ? null : () => _respond(row),
                 child: const Text('接續工作'),
               ),
             if (row['runId'] != null)
@@ -494,8 +627,18 @@ class _TasksState extends State<CodeawTasksScreen> {
               _error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          if (_uncertain != null)
-            Text('尚未確認 ${_uncertain!.substring(0, 8)}，請重新整理核對。不要重新送出。'),
+          if (_ready && _journal == null)
+            const Text('安全儲存區無法使用，派工已停用。請解鎖裝置後重新整理。'),
+          if (_uncertain case final receipt?) ...[
+            Text(
+              '${receipt.key.substring(0, 8)} · ${_uncertainLabel(receipt)}，執行結果未知。自動核對中，不會重送。',
+            ),
+            if (_mayRelease(receipt))
+              TextButton(
+                onPressed: _busy ? null : () => _release(receipt),
+                child: const Text('核對後解除派工鎖'),
+              ),
+          ],
           if (_ready && _tasks == null) ...[
             const Text('首次使用請輸入電腦授權時顯示的私人工作金鑰。只在這台裝置解密，不會傳給 Den。'),
             TextField(
@@ -570,11 +713,7 @@ class _TasksState extends State<CodeawTasksScreen> {
                       : (value) => setState(() => _minutes = value!),
                 ),
                 FilledButton(
-                  onPressed:
-                      !_personal ||
-                          _executor == null ||
-                          _busy ||
-                          _uncertain != null
+                  onPressed: !_personal || _executor == null || _blocked
                       ? null
                       : () {
                           if (_message.text.trim().isNotEmpty) {

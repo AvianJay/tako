@@ -784,6 +784,18 @@ grant and the current revision. No arbitrary endpoint, tool or cloud Run.
   command headers, `delivery`, `deliveryRevision` and optional `runId` and
   `result:{revision,state,box,updatedAt}`. `POST C/{key}/withdraw` only
   succeeds before lease. Control delivery is not confirmation of execution.
+  Viewer GET also returns additive `observedAt` (Den time before reading);
+  older servers omit it. The Tako task screen saves a minimal intent to
+  an atomic, flushed app-private file before POST. AES-GCM uses a fresh nonce
+  and HKDF-SHA256 subkey of the OS-vault-backed 256-bit Den device token, bound
+  to the server. No plaintext, device token, or task key is in that file.
+  The intent is scoped to the original login, PC and grant. Tako rechecks
+  by GET on startup, resume and reconnect. No command payload is saved or
+  automatically resubmitted. A missing row, including after expiry, does not
+  prove non-delivery. Only after a server-observed deadline or grant rotation
+  can a user explicitly release the local lock after verifying on the PC.
+  This neither cancels nor retries work. Older servers require a new grant
+  for this manual release if the original row never appears.
 - `PUT S/capabilities` adds `{personal,box}`. `GET S` returns up to four
   pending/delivered envelopes FIFO plus `known:[{key,runId,revision}]`.
   `POST S/{key}/receive` obtains a current lease. `PUT S/{key}/ack` adds

@@ -276,6 +276,9 @@ final class CodeawCommands {
   }
 
   Response _list(ServiceGrant grant, CodeawDelivery journal, bool self) {
+    // A viewer can use this lower bound to check the deadline for a lost
+    // receipt. A missing row is never proof of non-execution.
+    final observedAt = now();
     // FIFO lease selection; viewers still see the most recent entry first.
     final rows = db.select('$_rows ORDER BY c.rowid ${self ? 'ASC' : 'DESC'}', [
       grant.grantId,
@@ -328,6 +331,7 @@ final class CodeawCommands {
       'v': 1,
       'grantId': grant.grantId,
       'commands': entries,
+      if (!self) 'observedAt': observedAt,
       if (self) 'known': known,
       if (!self && caps.isNotEmpty) 'proof': caps.first['proof'],
       if (!self)

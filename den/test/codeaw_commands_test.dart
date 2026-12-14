@@ -261,6 +261,11 @@ void main() {
         '$base/commands',
         token: viewer,
       );
+      expect(viewerData['observedAt'], isA<int>());
+      expect(
+        viewerData['observedAt'] as int,
+        lessThanOrEqualTo(DateTime.now().millisecondsSinceEpoch),
+      );
       expect(jsonEncode(viewerData), isNot(contains(box(1))));
       expect(jsonEncode(viewerData), contains(box(3)));
       final action = {
