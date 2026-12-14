@@ -590,6 +590,25 @@ final class DenClient implements CodeawApi {
   Stream<DenEvent> runEvents(String id, {Future<void>? cancel}) =>
       _stream('v1/runs/$id/events', cancel: cancel);
 
+  Future<JsonMap> codeawTaskList(String deviceId) =>
+      _send('GET', 'v1/codeaw/devices/${codeawDeviceId(deviceId)}/commands');
+
+  Future<JsonMap> codeawSubmit(String deviceId, JsonMap envelope) => _send(
+    'POST',
+    'v1/codeaw/devices/${codeawDeviceId(deviceId)}/commands',
+    envelope,
+  );
+
+  Future<JsonMap> codeawWithdraw(
+    String deviceId,
+    String grant,
+    String key,
+  ) => _send(
+    'POST',
+    'v1/codeaw/devices/${codeawDeviceId(deviceId)}/commands/${CodeawRef(deviceId, key).id}/withdraw',
+    {'v': 1, 'grantId': grant},
+  );
+
   Future<JsonMap> codeawServices(String deviceId) async {
     final data = await _send(
       'GET',

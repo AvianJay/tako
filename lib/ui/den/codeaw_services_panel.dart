@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/den/codeaw.dart';
 import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
+import 'codeaw_tasks_screen.dart';
 
 class CodeawServicesPanel extends StatefulWidget {
   const CodeawServicesPanel({
@@ -22,6 +23,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
   static const scopes = {'commands:execute', 'artifacts:share'};
   Set<String> _available = {};
   Map<String, String> _grants = {};
+  int? _commandExpiry;
   int _generation = 0;
   bool _busy = false;
   bool _failed = false;
@@ -69,12 +71,14 @@ class _ServicesState extends State<CodeawServicesPanel> {
         final expires = data['expiresAt'] as int;
         if (!scopes.contains(data['scope']) || expires <= now) continue;
         if (expires < next) next = expires;
+        if (data['scope'] == 'commands:execute') _commandExpiry = expires;
         grants[data['scope'] as String] = codeawDeviceId(data['grantId']);
       }
       _expire?.cancel();
-      if (_code != null && _code!.expiresAt.millisecondsSinceEpoch < next)
+      if (_code != null && _code!.expiresAt.millisecondsSinceEpoch < next) {
         next = _code!.expiresAt.millisecondsSinceEpoch;
-      if (next > now)
+      }
+      if (next > now) {
         _expire = Timer(Duration(milliseconds: next - now), () {
           if (!mounted) return;
           setState(() {
@@ -83,20 +87,23 @@ class _ServicesState extends State<CodeawServicesPanel> {
           });
           unawaited(_refresh());
         });
+      }
       setState(() {
         _grants = grants;
         _available = available;
         if (grants.containsKey(_scope) ||
-            _code?.expiresAt.isAfter(DateTime.now()) == false)
+            _code?.expiresAt.isAfter(DateTime.now()) == false) {
           _code = null;
+        }
       });
     } on Object {
-      if (mounted && generation == _generation)
+      if (mounted && generation == _generation) {
         setState(() {
           _grants = {};
           _available = {};
           _code = null;
         });
+      }
     }
   }
 
@@ -131,8 +138,9 @@ class _ServicesState extends State<CodeawServicesPanel> {
         !mounted ||
         _busy ||
         api != widget.api ||
-        id != widget.device.id)
+        id != widget.device.id) {
       return;
+    }
     setState(() {
       _busy = true;
       _failed = false;
@@ -141,11 +149,12 @@ class _ServicesState extends State<CodeawServicesPanel> {
     try {
       if (grant == null) {
         final value = await api.codeawServiceCode(id, scope);
-        if (mounted && api == widget.api && id == widget.device.id)
+        if (mounted && api == widget.api && id == widget.device.id) {
           setState(() {
             _scope = scope;
             _code = value;
           });
+        }
       } else {
         await api.revokeCodeawService(id, grant);
       }
@@ -160,6 +169,10 @@ class _ServicesState extends State<CodeawServicesPanel> {
   @override
   Widget build(BuildContext context) {
     final active = _grants.keys.toSet().intersection(_available);
+    final api = widget.api,
+        device = widget.device,
+        grant = _grants['commands:execute'],
+        expiry = _commandExpiry;
     if (_available.isEmpty && _grants.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -185,6 +198,25 @@ class _ServicesState extends State<CodeawServicesPanel> {
           ),
           TextButton(onPressed: _refresh, child: const Text('檢查授權')),
         ],
+        if (active.contains('commands:execute') &&
+            grant != null &&
+            expiry != null)
+          FilledButton.tonalIcon(
+            key: const ValueKey('connected-tasks'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => CodeawTasksScreen(
+                  api: api,
+                  device: device,
+                  grantId: grant,
+                  expiresAt: expiry,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.task_outlined),
+            label: const Text('派工與待辦'),
+          ),
         // Connected artifact actions.
       ],
     );

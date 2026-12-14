@@ -4,11 +4,8 @@ import 'api.dart';
 import 'secrets.dart';
 import 'store.dart';
 
-/// Phase 3C persistence primitive. No HTTP endpoint, subscriptions, execution
-/// adapter or production caller. A read-only pairing is NOT a command grant.
-/// The future transport must supply a separately authenticated principal and
-/// a synchronous permission check on enqueue, re-delivery and acknowledgement.
-enum IntentKind { create, pause, resume, cancel, approve, answer }
+/// Command authorization is never inherited from a status projection.
+enum IntentKind { create, followup, pause, resume, cancel, approve, answer }
 
 enum DeliveryState {
   pending,

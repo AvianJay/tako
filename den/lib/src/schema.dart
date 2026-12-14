@@ -60,16 +60,17 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 5) throw StateError('Database is newer than this server.');
-  if (version == 5) return;
+  if (version > 6) throw StateError('Database is newer than this server.');
+  if (version == 6) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
     if (version < 2) db.execute(schemaV2);
     if (version < 3) db.execute(schemaV3);
     if (version < 4) db.execute(schemaV4);
-    db.execute(schemaV5);
-    db.execute('PRAGMA user_version = 5');
+    if (version < 5) db.execute(schemaV5);
+    db.execute(schemaV6);
+    db.execute('PRAGMA user_version = 6');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -181,4 +182,22 @@ const schemaV5 = '''
     UNIQUE(device_id, scope)
   ) STRICT;
   CREATE INDEX codeaw_service_expiry ON codeaw_services(expires_at);
+''';
+
+const schemaV6 = '''
+  CREATE TABLE codeaw_commands (
+    delivery_id TEXT PRIMARY KEY REFERENCES codeaw_delivery(id) ON DELETE CASCADE,
+    grant_id TEXT NOT NULL REFERENCES codeaw_services(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, resource TEXT NOT NULL, expected INTEGER NOT NULL,
+    box TEXT NOT NULL,
+    result TEXT, run_alias TEXT, run_revision INTEGER NOT NULL DEFAULT 0,
+    run_state TEXT, updated_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX codeaw_commands_grant ON codeaw_commands(grant_id,run_alias);
+  CREATE TRIGGER codeaw_remove_delivery AFTER DELETE ON codeaw_commands
+  BEGIN DELETE FROM codeaw_delivery WHERE id=OLD.delivery_id; END;
+  CREATE TABLE codeaw_capabilities (
+    grant_id TEXT PRIMARY KEY REFERENCES codeaw_services(id) ON DELETE CASCADE,
+    personal INTEGER NOT NULL, seen_at INTEGER NOT NULL, proof TEXT NOT NULL
+  ) STRICT;
 ''';

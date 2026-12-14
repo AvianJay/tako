@@ -94,8 +94,9 @@ final class CodeawServices {
     if (data['v'] is! int ||
         data['v'] != 1 ||
         data.length != (claim ? 3 : 2) ||
-        (claim && !data.containsKey('code')))
+        (claim && !data.containsKey('code'))) {
       fail(400, 'invalid_request');
+    }
     final scope = string(data, 'scope', max: 48);
     if (!enabled.contains(scope)) fail(403, 'scope_denied');
     return scope;
@@ -108,6 +109,7 @@ final class CodeawServices {
   }
 
   Future<Response> route(Request request) async {
+    if (request.url.hasQuery) fail(404, 'not_found');
     final token = bearer(request);
     final parts = request.url.pathSegments;
     final method = request.method;
@@ -142,8 +144,9 @@ final class CodeawServices {
       if (proof == null ||
           proof['viewer'] != owner ||
           proof['deviceId'] != deviceId ||
-          proof['scope'] != scope)
+          proof['scope'] != scope) {
         fail(400, 'invalid_code');
+      }
       final secret = 'codsvc_${randomToken()}';
       final id = newId();
       final expires = min<int>(
@@ -166,8 +169,9 @@ final class CodeawServices {
         'expiresAt': expires,
       });
     }
-    if (parts[2] != 'devices' || (parts.length != 5 && parts.length != 6))
+    if (parts[2] != 'devices' || (parts.length != 5 && parts.length != 6)) {
       fail(404, 'not_found');
+    }
     final deviceId = parts[3];
     final owner = _viewer(token);
     final pc = _pair('c.id=? AND c.viewer_id=?', [deviceId, owner]);
@@ -209,13 +213,15 @@ final class CodeawServices {
       deviceId,
       _viewer(token),
     ]);
-    if (scope == 'artifacts:share' && current['share_runs'] != 1)
+    if (scope == 'artifacts:share' && current['share_runs'] != 1) {
       fail(403, 'scope_denied');
+    }
     if (db.select(
       'SELECT 1 FROM codeaw_services WHERE device_id=? AND scope=?',
       [deviceId, scope],
-    ).isNotEmpty)
+    ).isNotEmpty) {
       fail(409, 'revoke_existing_grant');
+    }
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rand = Random.secure();
     final code = List.generate(

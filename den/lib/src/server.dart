@@ -28,6 +28,7 @@ import 'settings.dart';
 import 'config.dart';
 import 'codeaw.dart';
 import 'codeaw_services.dart';
+import 'codeaw_commands.dart';
 import 'connectors.dart';
 import 'events.dart';
 import 'gateway.dart';
@@ -196,6 +197,9 @@ final class DenServer {
           : null;
       if (service == 'services' && codeawServices.enabled.isNotEmpty) {
         return codeawServices.route(request);
+      }
+      if (service == 'commands' && config.codeawCommands) {
+        return CodeawCommands(codeawServices).route(request);
       }
       // Connected artifact routes.
       return codeaw.route(request);
@@ -381,6 +385,7 @@ final class DenServer {
       'blobs',
       'device-login',
       if (config.codeawReadOnly) 'codeaw-readonly-v1',
+      if (config.codeawReadOnly && config.codeawCommands) 'codeaw-commands-v1',
       'oauth',
       if (settings.runs['enabled'] == true) 'runs',
       'connectors',
