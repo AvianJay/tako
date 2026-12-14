@@ -27,6 +27,7 @@ import 'secrets.dart';
 import 'settings.dart';
 import 'config.dart';
 import 'codeaw.dart';
+import 'codeaw_services.dart';
 import 'connectors.dart';
 import 'events.dart';
 import 'gateway.dart';
@@ -67,6 +68,16 @@ final class DenServer {
     invites = Invites(store, this.secrets);
     auth = Auth(store, settings, invites, grants, config);
     codeaw = Codeaw(store, auth, grants, events);
+    codeawServices = CodeawServices(
+      store,
+      auth,
+      grants,
+      events,
+      enabled: {
+        if (config.codeawCommands) 'commands:execute',
+        if (config.codeawArtifacts) 'artifacts:share',
+      },
+    );
     providers = Providers(
       store,
       settings,
@@ -148,6 +159,7 @@ final class DenServer {
   late final Invites invites;
   late final Auth auth;
   late final Codeaw codeaw;
+  late final CodeawServices codeawServices;
   late final Providers providers;
   late final OAuthStore oauthStore;
   late final OAuth oauth;
@@ -176,6 +188,16 @@ final class DenServer {
     if (method == 'GET' && path == 'v1/info') return _info();
     if (path.startsWith('v1/codeaw/')) {
       if (!config.codeawReadOnly) return api.error(404, 'not_found');
+      final parts = request.url.pathSegments;
+      final service = parts.length >= 4 && parts[2] == 'self'
+          ? parts[3]
+          : parts.length >= 5 && parts[2] == 'devices'
+          ? parts[4]
+          : null;
+      if (service == 'services' && codeawServices.enabled.isNotEmpty) {
+        return codeawServices.route(request);
+      }
+      // Connected artifact routes.
       return codeaw.route(request);
     }
     if (method == 'GET' && path == 'v1/connectors/oauth/callback') {

@@ -590,6 +590,47 @@ final class DenClient implements CodeawApi {
   Stream<DenEvent> runEvents(String id, {Future<void>? cancel}) =>
       _stream('v1/runs/$id/events', cancel: cancel);
 
+  Future<JsonMap> codeawServices(String deviceId) async {
+    final data = await _send(
+      'GET',
+      'v1/codeaw/devices/${codeawDeviceId(deviceId)}/services',
+    );
+    checkCodeawVersion(data);
+    return data;
+  }
+
+  Future<CodeawPair> codeawServiceCode(String deviceId, String scope) async {
+    final data = await _send(
+      'POST',
+      'v1/codeaw/devices/${codeawDeviceId(deviceId)}/services',
+      {'v': 1, 'scope': scope},
+    );
+    checkCodeawVersion(data);
+    final code = data['code'];
+    if (code is! String ||
+        !RegExp(
+          r'^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$',
+        ).hasMatch(code)) {
+      throw const FormatException('Invalid service code');
+    }
+    return CodeawPair(
+      code,
+      DateTime.fromMillisecondsSinceEpoch(
+        data['expiresAt'] as int,
+        isUtc: true,
+      ),
+    );
+  }
+
+  Future<void> revokeCodeawService(String deviceId, String grantId) async {
+    final data = await _send(
+      'DELETE',
+      'v1/codeaw/devices/${codeawDeviceId(deviceId)}/services/${codeawDeviceId(grantId)}',
+    );
+    checkCodeawVersion(data);
+    if (data['ok'] != true) throw const FormatException('Not revoked');
+  }
+
   @override
   Future<List<CodeawDevice>> codeawDevices() async {
     final data = await _send('GET', 'v1/codeaw/devices');

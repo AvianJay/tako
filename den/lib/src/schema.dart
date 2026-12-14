@@ -60,15 +60,16 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 4) throw StateError('Database is newer than this server.');
-  if (version == 4) return;
+  if (version > 5) throw StateError('Database is newer than this server.');
+  if (version == 5) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
     if (version < 2) db.execute(schemaV2);
     if (version < 3) db.execute(schemaV3);
-    db.execute(schemaV4);
-    db.execute('PRAGMA user_version = 4');
+    if (version < 4) db.execute(schemaV4);
+    db.execute(schemaV5);
+    db.execute('PRAGMA user_version = 5');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -167,4 +168,17 @@ const schemaV4 = '''
   WHEN NEW.revoked=1 BEGIN
     DELETE FROM codeaw_devices WHERE viewer_id=NEW.id;
   END;
+''';
+
+/// Separate authority for each service. Revoking a pair removes child grants.
+const schemaV5 = '''
+  CREATE TABLE codeaw_services (
+    id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL REFERENCES codeaw_devices(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    UNIQUE(device_id, scope)
+  ) STRICT;
+  CREATE INDEX codeaw_service_expiry ON codeaw_services(expires_at);
 ''';

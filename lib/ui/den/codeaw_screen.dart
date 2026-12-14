@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/den/codeaw.dart';
+import '../../core/den/den_client.dart';
 import '../../l10n/gen/app_localizations.dart';
+import 'codeaw_services_panel.dart';
 
 /// Only open while this screen is visible. No background worker, persisted
 /// response cache, account-wide event payload, or membership inferred by URL.
@@ -433,6 +435,12 @@ class _CodeawScreenState extends State<CodeawScreen> {
                               ].join('\n'),
                             ),
                           ),
+                          if (widget.api case final DenClient client)
+                            CodeawServicesPanel(
+                              key: ValueKey('services-${device.id}'),
+                              api: client,
+                              device: device,
+                            ),
                           if (!device.shareRuns)
                             Text(l.codeawPresenceOnly)
                           else if (device.runs.isEmpty)

@@ -36,6 +36,8 @@ final class DenConfig {
     this.adminPassword,
     this.trustProxy = false,
     this.codeawReadOnly = false,
+    this.codeawCommands = false,
+    this.codeawArtifacts = false,
     this.publicUrlLocked = false,
     this.webDir,
     this.secretKey,
@@ -61,8 +63,10 @@ final class DenConfig {
   /// reverse proxy you run (Caddy, nginx, Cloudflare Tunnel).
   final bool trustProxy;
 
-  /// Explicit opt-in. No command transport or account-wide tokens.
+  /// v1 pairing does not itself enable any service.
   final bool codeawReadOnly;
+  final bool codeawCommands;
+  final bool codeawArtifacts;
   final bool publicUrlLocked;
   final String? webDir;
   final String? secretKey;
@@ -143,6 +147,14 @@ final class DenConfig {
       adminPassword: env['TAKO_ADMIN_PASSWORD'],
       codeawReadOnly: switch (env['TAKO_CODEAW_READ_ONLY']?.toLowerCase()) {
         null => map['codeaw_read_only'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
+      codeawCommands: switch (env['TAKO_CODEAW_COMMANDS']?.toLowerCase()) {
+        null => map['codeaw_commands'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
+      codeawArtifacts: switch (env['TAKO_CODEAW_ARTIFACTS']?.toLowerCase()) {
+        null => map['codeaw_artifacts'] == true,
         final value => const {'1', 'true', 'yes'}.contains(value),
       },
       trustProxy: switch (env['TAKO_TRUST_PROXY']?.toLowerCase()) {

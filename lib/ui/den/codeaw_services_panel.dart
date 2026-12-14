@@ -1,0 +1,192 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../core/den/codeaw.dart';
+import '../../core/den/den_client.dart';
+import '../../core/util/json.dart';
+
+class CodeawServicesPanel extends StatefulWidget {
+  const CodeawServicesPanel({
+    super.key,
+    required this.api,
+    required this.device,
+  });
+  final DenClient api;
+  final CodeawDevice device;
+  @override
+  State<CodeawServicesPanel> createState() => _ServicesState();
+}
+
+class _ServicesState extends State<CodeawServicesPanel> {
+  static const scopes = {'commands:execute', 'artifacts:share'};
+  Set<String> _available = {};
+  Map<String, String> _grants = {};
+  int _generation = 0;
+  bool _busy = false;
+  bool _failed = false;
+  CodeawPair? _code;
+  String? _scope;
+  Timer? _expire;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  @override
+  void didUpdateWidget(CodeawServicesPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api ||
+        oldWidget.device.id != widget.device.id) {
+      _grants = {};
+      _available = {};
+      _code = null;
+    }
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _expire?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final generation = ++_generation;
+    try {
+      final reply = await widget.api.codeawServices(widget.device.id);
+      if (!mounted || generation != _generation) return;
+      final available = asList(
+        reply['available'],
+      )!.whereType<String>().toSet().intersection(scopes);
+      final grants = <String, String>{};
+      final now = DateTime.now().millisecondsSinceEpoch;
+      var next = now + 86400000;
+      for (final entry in asList(reply['services'])!) {
+        final data = asMap(entry)!;
+        final expires = data['expiresAt'] as int;
+        if (!scopes.contains(data['scope']) || expires <= now) continue;
+        if (expires < next) next = expires;
+        grants[data['scope'] as String] = codeawDeviceId(data['grantId']);
+      }
+      _expire?.cancel();
+      if (_code != null && _code!.expiresAt.millisecondsSinceEpoch < next)
+        next = _code!.expiresAt.millisecondsSinceEpoch;
+      if (next > now)
+        _expire = Timer(Duration(milliseconds: next - now), () {
+          if (!mounted) return;
+          setState(() {
+            _code = null;
+            _grants = {};
+          });
+          unawaited(_refresh());
+        });
+      setState(() {
+        _grants = grants;
+        _available = available;
+        if (grants.containsKey(_scope) ||
+            _code?.expiresAt.isAfter(DateTime.now()) == false)
+          _code = null;
+      });
+    } on Object {
+      if (mounted && generation == _generation)
+        setState(() {
+          _grants = {};
+          _available = {};
+          _code = null;
+        });
+    }
+  }
+
+  Future<void> _change(String scope) async {
+    final id = widget.device.id;
+    final api = widget.api;
+    final grant = _grants[scope];
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(grant != null ? '撤銷此權限？' : '另外授權 24 小時？'),
+        content: Text(
+          grant != null
+              ? '這不會回收已下載的內容，也不代表執行中的工作已停止。'
+              : scope == 'commands:execute'
+              ? '允許在這部電腦要求文字工作、檢視結果與處理該工作的請求。電腦的模型可能計費。這不授予檔案或終端機存取權。'
+              : '只允許取回電腦另行選擇分享的檔案。這不會自動上傳任何內容。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(grant != null ? '撤銷' : '取得一次性代碼'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true ||
+        !mounted ||
+        _busy ||
+        api != widget.api ||
+        id != widget.device.id)
+      return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+      _code = null;
+    });
+    try {
+      if (grant == null) {
+        final value = await api.codeawServiceCode(id, scope);
+        if (mounted && api == widget.api && id == widget.device.id)
+          setState(() {
+            _scope = scope;
+            _code = value;
+          });
+      } else {
+        await api.revokeCodeawService(id, grant);
+      }
+      if (mounted) await _refresh();
+    } on Object {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _grants.keys.toSet().intersection(_available);
+    if (_available.isEmpty && _grants.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final scope in scopes)
+          if (_available.contains(scope) || _grants.containsKey(scope))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(scope == 'commands:execute' ? '遠端文字工作' : '指定檔案分享'),
+              subtitle: Text(active.contains(scope) ? '已另外授權' : '未啟用'),
+              trailing: TextButton(
+                onPressed: _busy ? null : () => _change(scope),
+                child: Text(_grants.containsKey(scope) ? '撤銷' : '授權'),
+              ),
+            ),
+        if (_failed) const Text('無法確認變更，請重新整理。'),
+        if (_code case final code?) ...[
+          const Text('請在配對電腦執行下列指令，再輸入代碼。代碼五分鐘內有效。'),
+          SelectableText('codeaw-bridge den authorize $_scope'),
+          SelectableText(
+            code.code,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          TextButton(onPressed: _refresh, child: const Text('檢查授權')),
+        ],
+        // Connected artifact actions.
+      ],
+    );
+  }
+}
