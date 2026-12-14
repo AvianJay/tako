@@ -642,6 +642,75 @@ as a URL. No session IDs, prompts, transcripts, raw notifications or files.
    physical expiry cleanup is opportunistic on Codeaw requests.
 
 No remote execution, approval, artifact, memory, gateway or connector access
-is granted. The isolated SQLite delivery journal has **no** HTTP route,
-production caller, payload storage or execution adapter. It is not a command
-queue a client can use.
+is granted by read-only pairing. A separate scope is required for each service.
+
+## Connected service grants and commands
+
+Optional, separate from read-only projections. All timestamps are Unix
+milliseconds; envelopes use integer `v:1`. Den schema v5 grants, v6 commands.
+The current viewer must be the exact active session which paired the PC.
+The PC uses an opaque `deviceId`. Grant and device IDs are 21 lowercase
+alphanumerics; command keys and Run aliases are distinct UUIDv4 identifiers.
+Never pass tokens in query strings. A Den admin can inspect metadata (IDs,
+actions, destination aliases, states, revisions, timestamps, byte lengths)
+and ciphertext, delay or drop delivery and misreport transport status. Do
+not send message contents, tool arguments, local paths, key material or
+provider diagnostics as metadata.
+
+### Independent service grant
+
+Require read-only integration plus the service's own switch. With
+`TAKO_CODEAW_COMMANDS=true` the server advertises `codeaw-commands-v1`.
+Under `/v1/codeaw`:
+
+- Viewer: `GET devices/{deviceId}/services` → `available` scope names and
+  `services` entries `{grantId,scope,expiresAt}`. `POST` there with `{v,scope}`
+  returns a single-use `code`, valid up to 5 minutes. Use `commands:execute`
+  for bounded text tasks; `artifacts:share` is a separate scope for selected
+  files, only with Run sharing. Revoke with `DELETE devices/{deviceId}/services/{grantId}`.
+- PC: `POST self/services/claim` with the paired PC credential and
+  `{v,scope,code}` returns `{v,scope,grantId,deviceId,expiresAt,token}`. The
+  new `codsvc_` credential cannot publish v1 projections or use general
+  Den account routes. `DELETE self/services/{grantId}` uses this token.
+  A grant lasts up to 24 hours, bounded by pairing expiry. Revoking the
+  parent or viewer cascades; old backups are not erased. No silent upgrade.
+
+### Delivery
+
+`C=/v1/codeaw/devices/{deviceId}/commands` (viewer), `S=/v1/codeaw/self/commands`
+(PC with command-service token). Bodies include `v` and `grantId`; reject
+unexpected fields. All controls require the exact Run alias in the same
+grant and the current revision. No arbitrary endpoint, tool or cloud Run.
+
+- `POST C` adds `{key,kind,resource,expectedRevision,expiresAt,box}`. For
+  `create` use `personal` and revision 0; `followup` needs a completed Run,
+  `approve`/`answer` a waiting Run and `cancel` a live Run. Maximum TTL 10
+  minutes (decisions: 2 minutes), maximum 64 commands per grant. Repeat
+  the identical sealed envelope only; differing payloads conflict.
+- `GET C` returns capability `proof` after PC contact, `executors`,
+  command headers, `delivery`, `deliveryRevision` and optional `runId` and
+  `result:{revision,state,box,updatedAt}`. `POST C/{key}/withdraw` only
+  succeeds before lease. Control delivery is not confirmation of execution.
+- `PUT S/capabilities` adds `{personal,box}`. `GET S` returns up to four
+  pending/delivered envelopes FIFO plus `known:[{key,runId,revision}]`.
+  `POST S/{key}/receive` obtains a current lease. `PUT S/{key}/ack` adds
+  `{revision:2,runId}` or null Run ID on rejection. `PUT S/{key}/progress`
+  adds `{runId,revision,state,box}` to a task. A delivered but expired
+  transport can accept late reconciliation of an existing Run; an expired
+  request must never create new work. Pending expiry, withdrawal and
+  revocation do not grant a lease. SSE is only a viewer refresh hint.
+- Cipher: AES-256-GCM. PC generates a random 32-byte task key per grant,
+  transferred out of band as unpadded base64url. `box` is standard base64
+  of random 12-byte nonce + UTF-8 JSON ciphertext + 16-byte tag. AAD is
+  compact UTF-8 JSON `["connected:v1",deviceId,grantId,...fields]`.
+  Fields: `["capabilities"]`, `["command",key,kind,resource,expectedRevision,expiresAt]`
+  or `["result",key,runId,revision,state]`. Proof encrypts `{personal:bool}`.
+  Command plaintext is `{prompt}` for tasks, `{}` for cancellation or
+  `{requestId,operationId,digest,expiresAt,revision:1,choice,answer?}` for
+  decisions. Echo the authenticated question's binding; choices are
+  `allow`, `reject` or `answer`. Never infer consent from ordinary chat.
+  Result plaintext contains only text/truncation, question or reason.
+  The PC controls its model and tool budget; model requests can be billed
+  despite a timeout or cancellation. Trust the endpoints and approved
+  provider. This is not protection against compromised devices, rollback,
+  stale views, metadata analysis or provider retention.
