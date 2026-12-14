@@ -27,7 +27,7 @@ final provider = ProviderConfig(
   displayName: 'Fixture',
   apiType: ApiType.responses,
   baseUrl: 'https://model.test/v1',
-  model: 'sample',
+  model: 'sample-v2',
 );
 final expires = DateTime.now().millisecondsSinceEpoch + 120000;
 const identity = {'v': 1, 'deviceId': device, 'grantId': grant};
@@ -102,7 +102,7 @@ void main() {
         api: api,
         selection: selection,
       );
-      expect(prepared.destination, 'https://model.test · sample');
+      expect(prepared.destination, 'https://model.test · sample-v2');
       expect(adapter.calls, isEmpty);
       if (entry.key == 'valid') {
         expect(await prepared.send('Question', () => true), 'Response');
