@@ -75,3 +75,6 @@ Bridge and Den, downloaded the exact report with the production DenClient, then
 verified revocation and no sync. The OS save picker is simulated for widgets.
 Native Android/iOS save, background behavior, multi-process routing and real
 provider runs have not been verified.
+
+Flutter: four focused client/widget tests passed, including a denied stale export
+and rejected corrupted payload. Nine existing Codeaw and cloud Run tests passed.
