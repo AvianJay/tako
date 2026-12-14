@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 import '../../core/den/codeaw.dart';
 import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
-import 'codeaw_tasks_screen.dart';
 import 'codeaw_artifacts_screen.dart';
+import 'codeaw_requests_screen.dart';
+import 'codeaw_tasks_screen.dart';
 
 class CodeawServicesPanel extends StatefulWidget {
   const CodeawServicesPanel({
@@ -25,6 +26,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
     'commands:execute': '遠端文字工作',
     'artifacts:share': '指定檔案分享',
     'memory:sync': '選擇性記憶與偏好',
+    'gateway:models': 'Den 模型閘道',
     'connectors:invoke': 'Den 連接器',
     'mobile:request': '手機能力請求',
   };
@@ -32,6 +34,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
   Set<String> _available = {};
   Map<String, String> _grants = {};
   int? _commandExpiry;
+  int? _mobileExpiry;
   int _generation = 0;
   bool _busy = false;
   bool _failed = false;
@@ -80,6 +83,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
         if (!scopes.contains(data['scope']) || expires <= now) continue;
         if (expires < next) next = expires;
         if (data['scope'] == 'commands:execute') _commandExpiry = expires;
+        if (data['scope'] == 'mobile:request') _mobileExpiry = expires;
         grants[data['scope'] as String] = codeawDeviceId(data['grantId']);
       }
       _expire?.cancel();
@@ -131,6 +135,8 @@ class _ServicesState extends State<CodeawServicesPanel> {
                     '允許在這部電腦要求文字工作、檢視結果與處理該工作的請求。電腦的模型可能計費。這不授予檔案或終端機存取權。',
                   'memory:sync' =>
                     '只同步你逐項選擇的摘要、暱稱和偏好，Den 管理者可讀取。收到的項目需另外確認，不會自動改動角色。',
+                  'gateway:models' =>
+                    '允許電腦查詢和使用你在 Den 可存取的聊天模型，可能產生費用。Den 和模型供應商能讀取聊天內容。僅限模型閘道，不含帳號或連接器。',
                   'connectors:invoke' =>
                     '讓電腦探索已啟用的連接器並要求逐次操作。Den 管理者可見請求與結果，手機確認後才會送至連接器。',
                   'mobile:request' =>
@@ -214,6 +220,14 @@ class _ServicesState extends State<CodeawServicesPanel> {
           ),
           TextButton(onPressed: _refresh, child: const Text('檢查授權')),
         ],
+        for (final scope in ['connectors:invoke', 'mobile:request'])
+          if (active.contains(scope))
+            RequestReviewButton(
+              api: api,
+              device: device,
+              grantId: _grants[scope]!,
+              mobileExpiry: scope == 'mobile:request' ? _mobileExpiry : null,
+            ),
         if (active.contains('commands:execute') &&
             grant != null &&
             expiry != null)

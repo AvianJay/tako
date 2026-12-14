@@ -30,6 +30,7 @@ import 'codeaw.dart';
 import 'codeaw_artifacts.dart';
 import 'codeaw_services.dart';
 import 'codeaw_commands.dart';
+import 'codeaw_capabilities.dart';
 import 'connectors.dart';
 import 'events.dart';
 import 'gateway.dart';
@@ -79,6 +80,7 @@ final class DenServer {
         if (config.codeawCommands) 'commands:execute',
         if (config.codeawArtifacts) 'artifacts:share',
         if (config.codeawMobile) 'mobile:request',
+        if (config.codeawGateway) 'gateway:models',
         if (config.codeawConnectors) 'connectors:invoke',
         if (config.codeawMemory) 'memory:sync',
       },
@@ -203,6 +205,10 @@ final class DenServer {
       if (service == 'services' && codeawServices.enabled.isNotEmpty) {
         return codeawServices.route(request);
       }
+      if ((service == 'connectors' && config.codeawConnectors) ||
+          (service == 'mobile' && config.codeawMobile)) {
+        return CodeawCapabilities(codeawServices, connectors).route(request);
+      }
       if (service == 'commands' && config.codeawCommands) {
         return CodeawCommands(codeawServices).route(request);
       }
@@ -255,6 +261,40 @@ final class DenServer {
       }
     }
 
+    // Service bearers do not become devices. Only these exact two routes
+    // may resolve a gateway grant, never account or other Connected APIs.
+    final bearer = CodeawServices.bearer(request);
+    if (bearer.startsWith('codsvc_')) {
+      if (!config.codeawReadOnly ||
+          !config.codeawGateway ||
+          request.url.hasQuery ||
+          !((method == 'GET' && path == 'v1/models') ||
+              (method == 'POST' && path == 'v1/chat/completions'))) {
+        return api.error(401, 'unauthorized');
+      }
+      final grant = codeawServices.publisher(bearer, 'gateway:models');
+      void check() {
+        if (codeawServices.publisher(bearer, 'gateway:models').grantId !=
+            grant.grantId) {
+          api.fail(403, 'scope_denied');
+        }
+      }
+
+      final account = store.db.select(
+        'SELECT user_id FROM devices WHERE id=? AND revoked=0',
+        [grant.viewerId],
+      );
+      final user = account.isEmpty
+          ? null
+          : store.userById(account.single['user_id'] as String);
+      if (user == null || user.disabled) return api.error(403, 'scope_denied');
+      if (method == 'GET') return gateway.models(user, verify: check);
+      return gateway.chatCompletions(
+        request,
+        Device(grant.viewerId, user, 'Connected gateway'),
+        verify: check,
+      );
+    }
     final device = _authenticate(request);
     if (device == null) {
       return _error(401, 'unauthorized', 'Sign in or pair this device first.');
@@ -397,6 +437,7 @@ final class DenServer {
       if (config.codeawReadOnly && config.codeawArtifacts)
         'codeaw-artifacts-v1',
       if (config.codeawReadOnly && config.codeawMobile) 'codeaw-mobile-v1',
+      if (config.codeawReadOnly && config.codeawGateway) 'codeaw-gateway-v1',
       if (config.codeawReadOnly && config.codeawConnectors)
         'codeaw-connectors-v1',
       if (config.codeawReadOnly && config.codeawMemory) 'codeaw-memory-v1',

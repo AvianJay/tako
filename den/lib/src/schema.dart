@@ -60,8 +60,8 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 6) throw StateError('Database is newer than this server.');
-  if (version == 6) return;
+  if (version > 7) throw StateError('Database is newer than this server.');
+  if (version == 7) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
@@ -69,8 +69,9 @@ void migrate(Database db) {
     if (version < 3) db.execute(schemaV3);
     if (version < 4) db.execute(schemaV4);
     if (version < 5) db.execute(schemaV5);
-    db.execute(schemaV6);
-    db.execute('PRAGMA user_version = 6');
+    if (version < 6) db.execute(schemaV6);
+    db.execute(schemaV7);
+    db.execute('PRAGMA user_version = 7');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -199,5 +200,19 @@ const schemaV6 = '''
   CREATE TABLE codeaw_capabilities (
     grant_id TEXT PRIMARY KEY REFERENCES codeaw_services(id) ON DELETE CASCADE,
     personal INTEGER NOT NULL, seen_at INTEGER NOT NULL, proof TEXT NOT NULL
+  ) STRICT;
+''';
+
+const schemaV7 = '''
+  CREATE TABLE codeaw_requests (
+    grant_id TEXT NOT NULL REFERENCES codeaw_services(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL,
+    revision INTEGER NOT NULL, result TEXT,
+    PRIMARY KEY(grant_id,request_key)
+  ) STRICT;
+  CREATE TABLE codeaw_mobile_presence (
+    grant_id TEXT PRIMARY KEY REFERENCES codeaw_services(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL, box TEXT NOT NULL
   ) STRICT;
 ''';

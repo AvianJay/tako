@@ -538,6 +538,27 @@ final class Connectors {
     );
   }
 
+  /// Use the existing scoped MCP transport and secret store. Unlike cloud
+  /// Runs, a Connected decision is consumed immediately before one send;
+  /// it cannot be reused for an OAuth retry or MCP session renewal.
+  Future<McpCallResult> callConnected(
+    Connector connector,
+    User user,
+    String name,
+    Map<String, Object?> arguments,
+    void Function() beforeDispatch,
+  ) {
+    if (!connector.enabled ||
+        connector.disabledTools.contains(name) ||
+        (connector.auth == 'oauth' && !_connected(connector, user))) {
+      fail(403, 'scope_denied');
+    }
+    return _mcp(
+      connector,
+      user,
+    ).callTool(name, arguments, beforeDispatch: beforeDispatch);
+  }
+
   Future<Map<String, Object?>> test(Connector connector, User user) async {
     try {
       final (tools, info) = await this.tools(connector, user, refresh: true);

@@ -39,6 +39,7 @@ final class DenConfig {
     this.codeawCommands = false,
     this.codeawArtifacts = false,
     this.codeawMobile = false,
+    this.codeawGateway = false,
     this.codeawConnectors = false,
     this.codeawMemory = false,
     this.publicUrlLocked = false,
@@ -71,6 +72,7 @@ final class DenConfig {
   final bool codeawCommands;
   final bool codeawArtifacts;
   final bool codeawMobile;
+  final bool codeawGateway;
   final bool codeawConnectors;
   final bool codeawMemory;
   final bool publicUrlLocked;
@@ -165,6 +167,10 @@ final class DenConfig {
       },
       codeawMemory: switch (env['TAKO_CODEAW_MEMORY']?.toLowerCase()) {
         null => map['codeaw_memory'] == true,
+        final value => const {'1', 'true', 'yes'}.contains(value),
+      },
+      codeawGateway: switch (env['TAKO_CODEAW_GATEWAY']?.toLowerCase()) {
+        null => map['codeaw_gateway'] == true,
         final value => const {'1', 'true', 'yes'}.contains(value),
       },
       codeawConnectors: switch (env['TAKO_CODEAW_CONNECTORS']?.toLowerCase()) {

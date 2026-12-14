@@ -13,7 +13,7 @@ String box(int n) => base64.encode(List.filled(64, n));
 
 void main() {
   test(
-    'a services-only v5 DB upgrades to v6 without replacing the pairing or grant tables',
+    'a services-only v5 DB upgrades to v7 without replacing the pairing or grant tables',
     () {
       final db = sqlite3.openInMemory();
       addTearDown(db.close);
@@ -23,7 +23,7 @@ void main() {
       db.execute('PRAGMA user_version = 5');
       migrate(db);
       migrate(db);
-      expect(db.select('PRAGMA user_version').single.values.first, 6);
+      expect(db.select('PRAGMA user_version').single.values.first, 7);
       expect(db.select('SELECT * FROM codeaw_commands'), isEmpty);
       expect(db.select('PRAGMA foreign_key_check'), isEmpty);
     },

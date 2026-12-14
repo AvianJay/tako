@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' as cipher;
 import 'package:http/http.dart' as http;
 
 import '../util/json.dart';
 import 'codeaw.dart';
 
 part 'codeaw_artifacts.dart';
+part 'codeaw_requests.dart';
 
 /// A Den answered with an error, or could not be reached ([code]
 /// `unreachable`). Branch on [code]; [message] is for people.

@@ -321,12 +321,14 @@ final class McpClient {
     String name,
     Map<String, Object?> arguments, {
     Future<void>? cancel,
+    void Function()? beforeDispatch,
   }) async {
     final result = await _request(
       'tools/call',
       {'name': name, 'arguments': arguments},
       timeout: callTimeout,
       cancel: cancel,
+      beforeDispatch: beforeDispatch,
       tool: name,
       arguments: arguments,
     );
@@ -484,6 +486,7 @@ final class McpClient {
     Map<String, Object?> params, {
     required Duration timeout,
     Future<void>? cancel,
+    void Function()? beforeDispatch,
     String? tool,
     Map<String, Object?>? arguments,
   }) async {
@@ -518,6 +521,7 @@ final class McpClient {
               : _legacyHeaders(info.protocolVersion),
           timeout: left,
           cancel: cancel,
+          beforeDispatch: beforeDispatch,
           legacy: !info.modern,
         );
       } on McpException catch (e) {
@@ -527,6 +531,14 @@ final class McpClient {
         rethrow;
       }
       _checkAuth(reply);
+      // A Connected approval is a one-shot capability. Never repeat the
+      // external request after a transport, protocol or session failure.
+      if (beforeDispatch != null) {
+        final result = reply.ok ? reply.result : null;
+        if (result == null) throw _failure(reply);
+        if (result['resultType'] == 'input_required') throw _inputRequired;
+        return result;
+      }
       final code = reply.error?['code'];
       if (!renewed &&
           (code == -32022 || (reply.status == 404 && session != null))) {
@@ -606,6 +618,7 @@ final class McpClient {
     required Duration timeout,
     required bool legacy,
     Future<void>? cancel,
+    void Function()? beforeDispatch,
   }) async {
     final id = message['id'];
     final expectsAnswer = message['method'] is String && id != null;
@@ -625,6 +638,7 @@ final class McpClient {
       });
     request.bodyBytes = utf8.encode(jsonEncode(message));
     try {
+      beforeDispatch?.call();
       final response = await _open(request, abort);
       final status = response.statusCode;
       final responseHeaders = {

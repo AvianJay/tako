@@ -48,6 +48,7 @@ final class Gateway {
     String? body,
     String? key,
     Future<void>? abort,
+    void Function()? verify,
   }) async {
     await providers.check(provider);
     key ??= await providers.key(provider);
@@ -64,6 +65,7 @@ final class Gateway {
       request.headers['content-type'] = 'application/json';
       request.body = body;
     }
+    verify?.call();
     return (provider.own ? _ownClient : _client)
         .send(request)
         .timeout(const Duration(seconds: 30));
@@ -72,6 +74,7 @@ final class Gateway {
   Future<List<String>> _upstreamModels(
     Provider provider, {
     bool test = false,
+    void Function()? verify,
   }) async {
     await providers.check(provider);
     if (!test && provider.models.isNotEmpty) return provider.models;
@@ -83,7 +86,7 @@ final class Gateway {
         DateTime.now().difference(cached.$1) < const Duration(minutes: 5)) {
       return cached.$2;
     }
-    final response = await _send(provider, 'GET', 'models');
+    final response = await _send(provider, 'GET', 'models', verify: verify);
     if (response.statusCode != 200) {
       await response.stream.listen(null).cancel();
       throw StateError('Provider unavailable');
@@ -122,11 +125,11 @@ final class Gateway {
     }
   }
 
-  Future<Response> models(User user) async {
+  Future<Response> models(User user, {void Function()? verify}) async {
     final entries = <Map<String, Object?>>[];
     for (final provider in providers.visible(user)) {
       try {
-        for (final model in await _upstreamModels(provider)) {
+        for (final model in await _upstreamModels(provider, verify: verify)) {
           entries.add({
             'id': '${provider.prefix}$model',
             'object': 'model',
@@ -139,17 +142,23 @@ final class Gateway {
         /* A sleeping upstream must not hide the others. */
       }
     }
+    verify?.call();
     return json({'object': 'list', 'data': entries});
   }
 
-  Future<Response> chatCompletions(Request request, Device device) async {
+  Future<Response> chatCompletions(
+    Request request,
+    Device device, {
+    void Function()? verify,
+  }) async {
     final value = jsonDecode(await readBody(request, 32 * 1024 * 1024));
     if (value is! Map<String, Object?> || value['model'] is! String) {
       fail(400, 'invalid_request');
     }
     final UpstreamChat chat;
     try {
-      chat = await openChat(device.user, value);
+      verify?.call();
+      chat = await openChat(device.user, value, verify: verify);
     } on GatewayFailure catch (failure) {
       return failure.response;
     }
@@ -183,6 +192,7 @@ final class Gateway {
     User user,
     Map<String, Object?> body, {
     Future<void>? abort,
+    void Function()? verify,
   }) async {
     final requested = body['model'];
     if (requested is! String) fail(400, 'invalid_request');
@@ -207,6 +217,7 @@ final class Gateway {
         body: jsonEncode({...body, 'model': model}),
         key: providerKey,
         abort: abort,
+        verify: verify,
       );
     } on ApiException {
       rethrow;
@@ -252,6 +263,7 @@ final class Gateway {
       try {
         await for (final chunk in response.stream) {
           meter.add(chunk);
+          verify?.call();
           yield chunk;
         }
       } finally {
