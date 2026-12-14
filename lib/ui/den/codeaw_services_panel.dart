@@ -7,6 +7,7 @@ import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
 import 'codeaw_artifacts_screen.dart';
 import 'codeaw_requests_screen.dart';
+import 'codeaw_memory_button.dart';
 import 'codeaw_tasks_screen.dart';
 
 class CodeawServicesPanel extends StatefulWidget {
@@ -251,7 +252,12 @@ class _ServicesState extends State<CodeawServicesPanel> {
           Text('收件授權：${_grants["artifacts:share"]}'),
           CodeawArtifactsButton(api: widget.api, device: widget.device),
         ],
-        // Connected memory actions.
+        if (active.contains('memory:sync'))
+          CodeawMemoryButton(
+            api: widget.api,
+            device: widget.device,
+            grantId: _grants['memory:sync']!,
+          ),
       ],
     );
   }

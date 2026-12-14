@@ -11,6 +11,7 @@ import 'codeaw.dart';
 
 part 'codeaw_artifacts.dart';
 part 'codeaw_requests.dart';
+part 'codeaw_memory.dart';
 
 /// A Den answered with an error, or could not be reached ([code]
 /// `unreachable`). Branch on [code]; [message] is for people.

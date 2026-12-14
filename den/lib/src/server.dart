@@ -28,6 +28,7 @@ import 'settings.dart';
 import 'config.dart';
 import 'codeaw.dart';
 import 'codeaw_artifacts.dart';
+import 'codeaw_memory.dart';
 import 'codeaw_services.dart';
 import 'codeaw_commands.dart';
 import 'codeaw_capabilities.dart';
@@ -167,6 +168,7 @@ final class DenServer {
   late final Auth auth;
   late final Codeaw codeaw;
   late final CodeawServices codeawServices;
+  late final CodeawMemory codeawMemory = CodeawMemory(codeawServices, secrets);
   late final CodeawArtifacts codeawArtifacts = CodeawArtifacts(codeawServices);
   late final Providers providers;
   late final OAuthStore oauthStore;
@@ -215,7 +217,9 @@ final class DenServer {
       if (service == 'artifacts' && config.codeawArtifacts) {
         return codeawArtifacts.route(request);
       }
-      // Connected memory routes.
+      if (service == 'memory' && config.codeawMemory) {
+        return codeawMemory.route(request);
+      }
       return codeaw.route(request);
     }
     if (method == 'GET' && path == 'v1/connectors/oauth/callback') {
