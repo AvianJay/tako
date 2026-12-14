@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:shelf/shelf.dart';
+import 'package:tako_den/src/schema.dart';
 import 'package:tako_den/tako_den.dart';
 import 'package:test/test.dart';
 
@@ -24,7 +25,7 @@ void main() {
       isNot(contains('codeaw-memory-v1')),
     );
   });
-  group('selected grant-bound memory', () {
+  group('selective memory with renewable access', () {
     late Harness h;
     late String viewer, sibling, paired, device, token, grant, viewerPath;
     late Map<String, Object?> create, accept, edit, remove;
@@ -260,22 +261,225 @@ void main() {
         expect(await read(), isEmpty);
       },
     );
+    Future<void> renew() async {
+      final next = await issue('memory:sync');
+      token = next['token'] as String;
+      grant = next['grantId'] as String;
+    }
+
+    Future<Map<String, Object?>> collection() async {
+      final r = await h.jsonCall(
+        'GET',
+        '$viewerPath/collections',
+        token: viewer,
+      );
+      expect(r['grantId'], grant);
+      expect(r['deviceId'], device);
+      expect(jsonEncode(r), isNot(contains('short replies fixture')));
+      return (r['collections'] as List).single as Map<String, Object?>;
+    }
+
+    Future<int> manage(
+      Map<String, Object?> c,
+      String action, {
+      String? as,
+    }) async => (await h.call(
+      'POST',
+      '$viewerPath/collections',
+      token: as ?? viewer,
+      data: {
+        'v': 1,
+        'action': action,
+        'collectionId': c['collectionId'],
+        'expected': c['generation'],
+        'grantId': grant,
+      },
+    )).statusCode;
+
     test(
-      'grant replacement cascades history and cannot replay an old edit',
+      'grant renewal preserves linked revision but old credentials and inputs fail',
       () async {
         await write(create);
+        await write(accept, pc: false);
+        final old = token, original = await collection();
         await revoke();
+        expect(
+          h.store.db.select('SELECT * FROM codeaw_memory_versions'),
+          hasLength(1),
+        );
+        expect((await h.call('GET', pcPath, token: old)).statusCode, 403);
+        expect(
+          (await h.call('GET', viewerPath, token: viewer)).statusCode,
+          403,
+        );
+        await renew();
+        expect((await h.call('GET', pcPath, token: old)).statusCode, 403);
+        expect(await post(edit, pc: false), 403);
+        expect(await collection(), original);
+        expect((await read(pc: true)).single['linked'], isTrue);
+        expect((await read()).single['value'], create['value']);
+        await write({...edit, 'grantId': grant}, pc: false);
+        await write({...remove, 'grantId': grant});
+        await revoke();
+        await renew();
+        expect((await read()).single['value'], isNull);
+        expect(await post({...create, 'grantId': grant}), 409);
+        final audit = await h.jsonCall(
+          'GET',
+          '$viewerPath/$id/history',
+          token: viewer,
+        );
+        expect((audit['history'] as List).length, 3);
+      },
+    );
+
+    test(
+      'unlink, relink and erase are distinct viewer actions; stale control cannot move data',
+      () async {
+        await write(create);
+        final old = await collection();
+        expect(
+          (await h.call(
+            'GET',
+            '$viewerPath/collections',
+            token: sibling,
+          )).statusCode,
+          403,
+        );
+        expect(
+          (await h.call('GET', '$pcPath/collections', token: token)).statusCode,
+          404,
+        );
+        expect(await manage(old, 'erase'), 409);
+        await write(accept, pc: false);
+        final active = await collection();
+        expect(await manage(old, 'unlink'), 409);
+        expect(await manage(active, 'unlink', as: sibling), 403);
+        expect(await manage(active, 'unlink'), 200);
+        expect((await h.call('GET', pcPath, token: token)).statusCode, 403);
+        await renew();
+        expect(await read(), isEmpty);
+        final detached = await collection();
+        expect(detached['attached'], isFalse);
+        expect(await manage(active, 'link'), 409);
+        expect(await manage(detached, 'link'), 200);
+        expect((await h.call('GET', pcPath, token: token)).statusCode, 403);
+        await renew();
+        expect((await read()).single['value'], create['value']);
+        expect((await read()).single['linked'], isFalse);
+        expect(await manage(await collection(), 'unlink'), 200);
+        await renew();
+        expect(await manage(await collection(), 'erase'), 200);
+        expect(
+          h.store.db.select('SELECT * FROM codeaw_memory_collections'),
+          isEmpty,
+        );
+        expect(h.store.db.select('SELECT * FROM codeaw_memory'), isEmpty);
         expect(
           h.store.db.select('SELECT * FROM codeaw_memory_versions'),
           isEmpty,
         );
-        expect(h.store.db.select('SELECT * FROM codeaw_memory'), isEmpty);
-        expect((await h.call('GET', pcPath, token: token)).statusCode, 403);
-        await issue('memory:sync');
-        expect(await post(edit, pc: false), 403);
-        expect(await read(), isEmpty);
       },
     );
+
+    test(
+      'removing a device detaches its collection and new pairing is empty by default',
+      () async {
+        await write(create);
+        final original = await collection();
+        await h.jsonCall('DELETE', 'v1/codeaw/devices/$device', token: viewer);
+        expect((await h.call('GET', pcPath, token: token)).statusCode, 403);
+        expect(h.store.db.select('SELECT * FROM codeaw_memory'), hasLength(1));
+        final code = await h.jsonCall(
+          'POST',
+          'v1/codeaw/codes',
+          token: viewer,
+          data: {'v': 1, 'name': 'replacement', 'shareRuns': false},
+        );
+        final pairing = await h.jsonCall(
+          'POST',
+          'v1/codeaw/claim',
+          data: {'v': 1, 'code': code['code']},
+        );
+        device = pairing['deviceId'] as String;
+        paired = pairing['token'] as String;
+        viewerPath = 'v1/codeaw/devices/$device/memory';
+        await renew();
+        expect(await read(pc: true), isEmpty);
+        final previous = await collection();
+        expect(previous['collectionId'], original['collectionId']);
+        expect(previous['attached'], isFalse);
+        expect(await manage(previous, 'link'), 200);
+        await renew();
+        expect((await read(pc: true)).single['value'], create['value']);
+        h.store.db.execute(
+          'UPDATE devices SET revoked=1 WHERE id=(SELECT viewer_id FROM codeaw_devices WHERE id=?)',
+          [device],
+        );
+        expect((await h.call('GET', pcPath, token: token)).statusCode, 403);
+        expect(
+          (await h.call('GET', viewerPath, token: viewer)).statusCode,
+          401,
+        );
+        expect(h.store.db.select('SELECT * FROM codeaw_memory'), hasLength(1));
+        expect(h.store.db.select('PRAGMA foreign_key_check'), isEmpty);
+      },
+    );
+
+    test('v7 startup moves encrypted rows before service expiry sweep', () async {
+      final db = h.store.db;
+      final ciphertext = await h.server.secrets.encrypt(
+        create['value'] as String,
+        'codeaw:memory:$grant:$id:preference:codeaw:1',
+      );
+      db.execute('''
+        DROP TABLE codeaw_memory_versions;
+        DROP TABLE codeaw_memory;
+        DROP TABLE codeaw_memory_collections;
+        CREATE TABLE codeaw_memory (
+          grant_id TEXT REFERENCES codeaw_services(id) ON DELETE CASCADE,
+          id TEXT, kind TEXT, value TEXT, revision INTEGER, origin TEXT,
+          author TEXT, linked INTEGER, updated_at INTEGER,
+          PRIMARY KEY(grant_id,id)
+        ) WITHOUT ROWID;
+        CREATE UNIQUE INDEX codeaw_memory_identity ON codeaw_memory(grant_id)
+          WHERE kind='identity' AND value IS NOT NULL;
+        CREATE TABLE codeaw_memory_versions (
+          grant_id TEXT, record_id TEXT, revision INTEGER, operation TEXT,
+          author TEXT, action TEXT, updated_at INTEGER,
+          PRIMARY KEY(grant_id,record_id,revision),
+          FOREIGN KEY(grant_id,record_id) REFERENCES codeaw_memory(grant_id,id) ON DELETE CASCADE
+        ) WITHOUT ROWID;
+        PRAGMA user_version=7;
+      ''');
+      db.execute(
+        "INSERT INTO codeaw_memory VALUES(?,?,'preference',?,1,'codeaw','codeaw',1,1)",
+        [grant, id, ciphertext],
+      );
+      db.execute(
+        "INSERT INTO codeaw_memory_versions VALUES(?,?,1,?,'codeaw','put',1)",
+        [grant, id, op],
+      );
+      db.execute('UPDATE codeaw_services SET expires_at=1');
+      migrate(db);
+      migrate(db);
+      expect(db.select('PRAGMA foreign_key_check'), isEmpty);
+      await renew();
+      expect((await read()).single['value'], create['value']);
+      expect(
+        db.select('SELECT value FROM codeaw_memory').single['value'],
+        ciphertext,
+      );
+      expect(
+        (await h.jsonCall(
+          'GET',
+          '$viewerPath/$id/history',
+          token: viewer,
+        ))['history'],
+        hasLength(1),
+      );
+    });
+
     test('in-flight write fails closed on revocation', () async {
       final stream = StreamController<List<int>>();
       final result = h.server.handler(
@@ -311,6 +515,8 @@ void main() {
         403,
       );
       expect(await post(edit), 403);
+      await renew();
+      expect((await read()).single['value'], create['value']);
     });
   });
 }

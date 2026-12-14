@@ -60,8 +60,8 @@ void migrate(Database db) {
   db.execute('PRAGMA foreign_keys = ON');
   db.execute('PRAGMA busy_timeout = 5000');
   final version = db.select('PRAGMA user_version').first.values.first as int;
-  if (version > 7) throw StateError('Database is newer than this server.');
-  if (version == 7) return;
+  if (version > 8) throw StateError('Database is newer than this server.');
+  if (version == 8) return;
   db.execute('BEGIN IMMEDIATE');
   try {
     if (version == 0) db.execute(schemaV1);
@@ -70,8 +70,9 @@ void migrate(Database db) {
     if (version < 4) db.execute(schemaV4);
     if (version < 5) db.execute(schemaV5);
     if (version < 6) db.execute(schemaV6);
-    db.execute(schemaV7);
-    db.execute('PRAGMA user_version = 7');
+    if (version < 7) db.execute(schemaV7);
+    _migrateMemory(db);
+    db.execute('PRAGMA user_version = 8');
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
@@ -215,4 +216,83 @@ const schemaV7 = '''
     grant_id TEXT PRIMARY KEY REFERENCES codeaw_services(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL, box TEXT NOT NULL
   ) STRICT;
+''';
+
+/// Older builds installed grant-bound tables lazily on first use. Migrate
+/// before ANY expiry sweep, even if the memory feature is currently disabled.
+/// The previous grant ID stays only as the collection's immutable encryption
+/// domain, so this transaction never has to decrypt or re-seal private text.
+void _migrateMemory(Database db) {
+  final legacy = db
+      .select(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='codeaw_memory'",
+      )
+      .isNotEmpty;
+  if (legacy) {
+    db.execute('''
+      ALTER TABLE codeaw_memory_versions RENAME TO legacy_memory_versions;
+      ALTER TABLE codeaw_memory RENAME TO legacy_memory;
+      DROP INDEX IF EXISTS codeaw_memory_identity;
+    ''');
+  }
+  db.execute(schemaV8);
+  if (!legacy) return;
+  db.execute('''
+    INSERT INTO codeaw_memory_collections
+      (id,owner_id,viewer_id,device_id,last_device_id,generation)
+      SELECT DISTINCT s.id,d.user_id,d.id,c.id,c.id,1
+      FROM legacy_memory m JOIN codeaw_services s ON s.id=m.grant_id
+      JOIN codeaw_devices c ON c.id=s.device_id JOIN devices d ON d.id=c.viewer_id
+      WHERE s.scope='memory:sync';
+    INSERT INTO codeaw_memory
+      SELECT grant_id,id,kind,value,revision,origin,author,linked,updated_at
+      FROM legacy_memory;
+    INSERT INTO codeaw_memory_versions
+      SELECT grant_id,record_id,revision,operation,author,action,updated_at
+      FROM legacy_memory_versions;
+    DROP TABLE legacy_memory_versions;
+    DROP TABLE legacy_memory;
+  ''');
+}
+
+const schemaV8 = '''
+  CREATE TABLE codeaw_memory_collections (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    viewer_id TEXT NOT NULL,
+    device_id TEXT UNIQUE REFERENCES codeaw_devices(id) ON DELETE SET NULL,
+    last_device_id TEXT NOT NULL,
+    generation INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX codeaw_memory_viewer ON codeaw_memory_collections(viewer_id);
+  CREATE TRIGGER codeaw_memory_detach AFTER UPDATE OF device_id ON codeaw_memory_collections
+  WHEN OLD.device_id IS NOT NEW.device_id BEGIN
+    UPDATE codeaw_memory_collections SET generation=generation+1 WHERE id=NEW.id;
+  END;
+  CREATE TABLE codeaw_memory (
+    collection_id TEXT NOT NULL REFERENCES codeaw_memory_collections(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT,
+    revision INTEGER NOT NULL,
+    origin TEXT NOT NULL,
+    author TEXT NOT NULL,
+    linked INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(collection_id,id)
+  ) WITHOUT ROWID;
+  CREATE UNIQUE INDEX codeaw_memory_identity
+    ON codeaw_memory(collection_id) WHERE kind='identity' AND value IS NOT NULL;
+  CREATE TABLE codeaw_memory_versions (
+    collection_id TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    operation TEXT NOT NULL,
+    author TEXT NOT NULL,
+    action TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(collection_id,record_id,revision),
+    UNIQUE(collection_id,operation),
+    FOREIGN KEY(collection_id,record_id) REFERENCES codeaw_memory(collection_id,id) ON DELETE CASCADE
+  ) WITHOUT ROWID;
 ''';
