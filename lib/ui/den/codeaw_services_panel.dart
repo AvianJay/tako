@@ -6,6 +6,7 @@ import '../../core/den/codeaw.dart';
 import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
 import 'codeaw_tasks_screen.dart';
+import 'codeaw_artifacts_screen.dart';
 
 class CodeawServicesPanel extends StatefulWidget {
   const CodeawServicesPanel({
@@ -217,7 +218,10 @@ class _ServicesState extends State<CodeawServicesPanel> {
             icon: const Icon(Icons.task_outlined),
             label: const Text('派工與待辦'),
           ),
-        // Connected artifact actions.
+        if (active.contains('artifacts:share') && widget.device.shareRuns) ...[
+          Text('收件授權：${_grants["artifacts:share"]}'),
+          CodeawArtifactsButton(api: widget.api, device: widget.device),
+        ],
       ],
     );
   }

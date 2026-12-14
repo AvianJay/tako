@@ -27,6 +27,7 @@ import 'secrets.dart';
 import 'settings.dart';
 import 'config.dart';
 import 'codeaw.dart';
+import 'codeaw_artifacts.dart';
 import 'codeaw_services.dart';
 import 'codeaw_commands.dart';
 import 'connectors.dart';
@@ -161,6 +162,7 @@ final class DenServer {
   late final Auth auth;
   late final Codeaw codeaw;
   late final CodeawServices codeawServices;
+  late final CodeawArtifacts codeawArtifacts = CodeawArtifacts(codeawServices);
   late final Providers providers;
   late final OAuthStore oauthStore;
   late final OAuth oauth;
@@ -201,7 +203,9 @@ final class DenServer {
       if (service == 'commands' && config.codeawCommands) {
         return CodeawCommands(codeawServices).route(request);
       }
-      // Connected artifact routes.
+      if (service == 'artifacts' && config.codeawArtifacts) {
+        return codeawArtifacts.route(request);
+      }
       return codeaw.route(request);
     }
     if (method == 'GET' && path == 'v1/connectors/oauth/callback') {
@@ -386,6 +390,7 @@ final class DenServer {
       'device-login',
       if (config.codeawReadOnly) 'codeaw-readonly-v1',
       if (config.codeawReadOnly && config.codeawCommands) 'codeaw-commands-v1',
+      if (config.codeawReadOnly && config.codeawArtifacts) 'codeaw-artifacts-v1',
       'oauth',
       if (settings.runs['enabled'] == true) 'runs',
       'connectors',

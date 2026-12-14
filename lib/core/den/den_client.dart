@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../util/json.dart';
 import 'codeaw.dart';
+
+part 'codeaw_artifacts.dart';
 
 /// A Den answered with an error, or could not be reached ([code]
 /// `unreachable`). Branch on [code]; [message] is for people.
