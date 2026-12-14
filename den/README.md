@@ -32,7 +32,9 @@ All state is one SQLite file and a secret key under `data/`.
 ## Optional Codeaw activity
 
 Disabled by default. **Back up the database and secret key before upgrading**:
-schema v7 includes read-only projections (v4), scoped service grants (v5), encrypted command envelopes (v6) and consent-bound requests (v7) even when the feature is
+schema v9 includes read-only projections (v4), scoped service grants (v5),
+encrypted commands (v6), reviewed requests (v7), persistent memory collections
+(v8) and one-hop delegation receipts (v9), even when the feature is
 disabled; an older server rejects the new schema. Restore a matching backup
 to roll back. On a trusted HTTPS Den, set `codeaw_read_only: true` in the
 configuration or `TAKO_CODEAW_READ_ONLY=true` in the server environment.
@@ -50,6 +52,14 @@ An independent, default-off `TAKO_CODEAW_COMMANDS=true` also requires
 the base integration, per-device consent, a separate PC credential and a
 private task key transferred **outside Den**. This is not shell or ACP access.
 See [Connected service grants and commands](API.md#connected-service-grants-and-commands).
+
+Two more separate, default-off services use that same pairing:
+
+- [Shared collections](MEMORY.md): `TAKO_CODEAW_MEMORY=true`. Revoking the
+  credential is **not** deletion; erase unwanted collections before logout.
+- [One-turn agent delegation](DELEGATION.md): `TAKO_CODEAW_DELEGATION=true`.
+  Requires a separate `agents:delegate` authorization, an out-of-band key and
+  local approval. It does not inherit any existing command or mobile grants.
 
 ### Optional model, connector and phone access
 

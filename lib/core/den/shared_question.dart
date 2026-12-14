@@ -20,27 +20,7 @@ final class SharedContextQuestion {
     required this.api,
     required JsonMap selection,
   }) : selection = Map.unmodifiable(selection) {
-    if (provider.capabilities.imagesOnly ||
-        provider.generatesImages ||
-        provider.model.trim().isEmpty ||
-        provider.model.length > 200 ||
-        RegExp(
-          r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]',
-        ).hasMatch(provider.model)) {
-      throw const FormatException('Choose a text model');
-    }
-    final String endpoint;
-    if (provider.apiType == ApiType.onDevice) {
-      endpoint = '本機模型';
-    } else {
-      final url = providerEndpoint(provider.baseUrl, 'models');
-      if (url.scheme != 'https' &&
-          !const {'127.0.0.1', '::1'}.contains(url.host)) {
-        throw const FormatException('Secure provider required');
-      }
-      endpoint = url.origin;
-    }
-    destination = '$endpoint · ${provider.model}';
+    destination = connectedTextDestination(provider);
   }
 
   final ProviderConfig provider;
@@ -145,4 +125,29 @@ final class SharedContextQuestion {
       cancel.cancel();
     }
   }
+}
+
+/// Snapshot of the exact provider destination for one-use consent UI.
+String connectedTextDestination(ProviderConfig provider) {
+  if (provider.capabilities.imagesOnly ||
+      provider.generatesImages ||
+      provider.model.trim().isEmpty ||
+      provider.model.length > 200 ||
+      RegExp(
+        r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]',
+      ).hasMatch(provider.model)) {
+    throw const FormatException('Choose a text model');
+  }
+  final String endpoint;
+  if (provider.apiType == ApiType.onDevice) {
+    endpoint = '本機模型';
+  } else {
+    final url = providerEndpoint(provider.baseUrl, 'models');
+    if (url.scheme != 'https' &&
+        !const {'127.0.0.1', '::1'}.contains(url.host)) {
+      throw const FormatException('Secure provider required');
+    }
+    endpoint = url.origin;
+  }
+  return '$endpoint · ${provider.model}';
 }

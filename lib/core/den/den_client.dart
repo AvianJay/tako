@@ -10,6 +10,7 @@ import '../util/json.dart';
 import 'codeaw.dart';
 
 part 'codeaw_artifacts.dart';
+part 'codeaw_delegations.dart';
 part 'codeaw_requests.dart';
 part 'codeaw_memory.dart';
 

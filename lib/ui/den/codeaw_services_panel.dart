@@ -6,6 +6,7 @@ import '../../core/den/codeaw.dart';
 import '../../core/den/den_client.dart';
 import '../../core/util/json.dart';
 import 'codeaw_artifacts_screen.dart';
+import 'codeaw_delegation_screen.dart';
 import 'codeaw_memory_button.dart';
 import 'codeaw_requests_screen.dart';
 import 'codeaw_tasks_screen.dart';
@@ -25,6 +26,7 @@ class CodeawServicesPanel extends StatefulWidget {
 class _ServicesState extends State<CodeawServicesPanel> {
   static const _names = {
     'commands:execute': '遠端文字工作',
+    'agents:delegate': '助理雙向委派',
     'artifacts:share': '指定檔案分享',
     'memory:sync': '選擇性記憶與偏好',
     'gateway:models': 'Den 模型閘道',
@@ -35,6 +37,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
   Set<String> _available = {};
   Map<String, String> _grants = {};
   int? _commandExpiry;
+  int? _delegationExpiry;
   int? _mobileExpiry;
   int _generation = 0;
   bool _busy = false;
@@ -83,6 +86,7 @@ class _ServicesState extends State<CodeawServicesPanel> {
         final expires = data['expiresAt'] as int;
         if (!scopes.contains(data['scope']) || expires <= now) continue;
         if (expires < next) next = expires;
+        if (data['scope'] == 'agents:delegate') _delegationExpiry = expires;
         if (data['scope'] == 'commands:execute') _commandExpiry = expires;
         if (data['scope'] == 'mobile:request') _mobileExpiry = expires;
         grants[data['scope'] as String] = codeawDeviceId(data['grantId']);
@@ -132,6 +136,8 @@ class _ServicesState extends State<CodeawServicesPanel> {
           grant != null
               ? '這不會回收已下載的內容，也不代表執行中的工作已停止。'
               : switch (scope) {
+                  'agents:delegate' =>
+                    '允許配對裝置互提文字工作或問題。需獨立金鑰，發起端逐次授權、接收端逐筆核准。模型可能計費。Den 保留加密請求與回執至撤銷或到期，並可見配對、時間及狀態。不含終端機、檔案及其他工具。',
                   'commands:execute' =>
                     '允許在這部電腦要求文字工作、檢視結果與處理該工作的請求。電腦的模型可能計費。這不授予檔案或終端機存取權。',
                   'memory:sync' =>
@@ -229,6 +235,13 @@ class _ServicesState extends State<CodeawServicesPanel> {
               grantId: _grants[scope]!,
               mobileExpiry: scope == 'mobile:request' ? _mobileExpiry : null,
             ),
+        if (active.contains('agents:delegate') && _delegationExpiry != null)
+          CodeawDelegationButton(
+            api: api,
+            device: device,
+            grantId: _grants['agents:delegate']!,
+            expiresAt: _delegationExpiry!,
+          ),
         if (active.contains('commands:execute') &&
             grant != null &&
             expiry != null)
